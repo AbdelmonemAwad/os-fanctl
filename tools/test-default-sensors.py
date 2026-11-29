@@ -72,7 +72,11 @@ FIELDS = {
                 'serial': 'AMDA0202-0004', 'board': 'XGS 17'},
     'xg330': {'maker': 'Sophos', 'product': 'XG', 'version': '330r2', 'serial': '',
               'board': 'XG 330r2'},
+    # The XGS 116 r1 as its report in os-xgs-npu#1172 gives it: board 208, board revision 05,
+    # system version 116r1. The XGS 126 shares the 136's board and none of its entry.
     'xgs116': {'maker': 'Sophos', 'product': 'XGS', 'version': '116r1',
+               'serial': 'AMDA0208-0001', 'board': 'XGS 05'},
+    'xgs126': {'maker': 'Sophos', 'product': 'XGS', 'version': '126r1',
                'serial': 'AMDA0201-0001', 'board': 'XGS 08'},
     'other': {'maker': 'HP', 'product': '8A51', 'version': 'KBC', 'serial': '', 'board': ''},
 }
@@ -184,7 +188,8 @@ check('settings: no FanCtl node at all is as shipped',
 
 # 2. The model each machine matches, from the real fans.json.
 for machine, expect in (('xgs136', 'sophos-xgs-136'), ('xgs3300', 'sophos-xgs-3300'),
-                        ('xg330', 'sophos-xg-330r2'), ('xgs116', 'sophos-xg-family'),
+                        ('xg330', 'sophos-xg-330r2'), ('xgs116', 'xgs-116'),
+                        ('xgs126', 'sophos-xg-family'),
                         ('other', 'generic')):
     check('match: %s -> %s' % (machine, expect), entry_for(machine)[0] == expect)
 
@@ -291,10 +296,17 @@ check('XG 330 shipped cpu,pch: cpu, pch from its table entry, same verdict and n
       and line['detail'].startswith(old['detail']), line['detail'])
 
 # 7. Machines with no fans named in the table follow the setting's own groups that are read.
-key, line = line_for('xgs116', 'cpu,pch', R_AMD_ONLY)
-check('XGS 116 (family entry, no fans): cpu, pch left out',
+key, line = line_for('xgs126', 'cpu,pch', R_AMD_ONLY)
+check('XGS 126 (family entry, no fans): cpu, pch left out',
       line['ok'] and line['groups'] == ['cpu'] and line['left_out'] == ['pch']
       and line['named_by'] == 'setting', line['detail'])
+# The XGS 116's own entry names cpu and board, and not npu, whose reading does not reach the host
+# on that board yet: the daemon's view holds the processor alone, board is left out at once, and
+# nothing is missing on the first reading.
+key, line = line_for('xgs116', 'cpu,pch', R_AMD_ONLY)
+check('XGS 116 (its own entry): cpu from the table, board left out, nothing missing',
+      line['ok'] and line['groups'] == ['cpu'] and line['left_out'] == ['board']
+      and line['named_by'] == 'table' and not line['missing'], line['detail'])
 key, line = line_for('other', None, R_AMD_ONLY)
 check('unknown AMD machine, no config.xml: cpu; pch and acpi left out',
       line['ok'] and line['groups'] == ['cpu'] and line['left_out'] == ['pch', 'acpi'],
@@ -337,6 +349,44 @@ key, line = line_for('xgs3300', 'cpu,pch', reading(sensor('dev.octep.0.temperatu
 check('3300 one-shot, the CPLD copy not filled yet: npu, cpu, inlet all missing',
       not line['ok'] and line['missing'] == ['npu', 'cpu', 'inlet'] and line['left_out'] == [],
       line['detail'])
+
+# 9c. The XGS 116's entry watches and does not drive: the chip its owner read matches it, the
+# table's permission line refuses until the settings page accepts an unconfirmed entry, and the
+# fan has no floor - so only a fixed 100% passes the floor line, as on any unmeasured channel.
+fanctl._groups_seen.clear()
+key, entry = entry_for('xgs116')
+found116 = {'chip': 'NCT6779D', 'hwm_base': '0xa30', 'writable': True, 'problem': '',
+            'channels': [{'name': name} for name in
+                         ('SYSFAN', 'CPUFAN', 'AUXFAN0', 'AUXFAN1', 'AUXFAN2')],
+            'tach': {'CPUFAN': 2454}}
+ok, complaints = fanctl.fingerprint(entry, found116)
+check('XGS 116: the chip its owner read (NCT6779D, window 0xa30, five channels) fits the entry',
+      ok and not complaints, complaints)
+ok, complaints = fanctl.fingerprint(entry, dict(found116, hwm_base='0x0'))
+check('XGS 116: a monitoring window switched off (base 0) does not fit, and says so',
+      not ok and any('0xa30' in item for item in complaints), complaints)
+
+
+def line_named(lines, name):
+    return [line for line in lines if line['name'] == name][0]
+
+
+lines = fanctl.contract(options_for('cpu,pch'), entry, found116, {}, R_AMD_ONLY, ['CPUFAN'])
+check('XGS 116: permission refused by the table as shipped',
+      line_named(lines, 'permission')['ok'] is False
+      and line_named(lines, 'permission')['detail'].startswith('Watched, not driven'),
+      line_named(lines, 'permission')['detail'])
+accepted = options_for('cpu,pch')
+accepted['accept_unmeasured'] = True
+lines = fanctl.contract(accepted, entry, found116, {}, R_AMD_ONLY, ['CPUFAN'])
+check('XGS 116: permission passes once an unconfirmed entry is accepted on the settings page',
+      line_named(lines, 'permission')['ok'] is True, line_named(lines, 'permission')['detail'])
+floor, why = fanctl.floor_for('CPUFAN', entry, accepted, {})
+check('XGS 116: CPUFAN has no floor from the table - the floor test is what is asked for',
+      floor is None and 'floor test' in why, why)
+held = dict(accepted, mode='manual', manual_duty=100)
+check('XGS 116: Manual at 100% is the one setting that needs no floor',
+      fanctl.full_output_only(held) and not fanctl.full_output_only(dict(held, manual_duty=95)))
 
 # 10. The verb, end to end, with the machine's readers replaced.
 calls = []

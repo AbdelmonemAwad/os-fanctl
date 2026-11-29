@@ -234,6 +234,25 @@ it — is written down in **[docs/contributing-fans.md](docs/contributing-fans.m
 
 The hardware table is the thing that is meant to grow. The reference machine is one row in it.
 
+### What is tested, model by model
+
+| Model in the table | How far it is proven | Where the figures come from |
+|---|---|---|
+| XG 330 rev 2 | control: one channel taken over, driven and handed back, 1,332 to 5,844 rpm; floor not measured | the reference machine, 2026-09-22 |
+| XGS 2100, 2300, 3100 and 3300 (board AMDA0202) | watched; the board's two curves chosen through Board fan curve | an XGS 3300, 2026-10-30 and 2026-11-17 |
+| XGS 136 | watched, not driven: one fan on CPUFAN, 4,981 rpm under SmartFan IV at 40% | an XGS 136, 2026-10-13 |
+| XGS 116 and 116w (board AMDA0208) | watched, not driven, by the table: CPUFAN, about 2,454 rpm under SmartFan IV and 4,410-4,440 rpm held at 100% | read on an XGS 116 r1 by its owner, 2026-11-18 ([#61](https://github.com/AbdelmonemAwad/os-fanctl/issues/61)); no XGS 116 has run this entry here |
+
+The XGS 116 entry has not run on any appliance: there is no XGS 116 in the lab. What ran on
+2026-11-29 is `tools/test-default-sensors.py`, on a workstation: the 116's SMBIOS strings match
+its entry and the XGS 126's still match the family entry; the chip its owner read fits the verify
+block and a monitoring window at 0 does not; the permission line refuses until an unconfirmed
+entry is accepted on the settings page; CPUFAN has no floor, so only Manual at 100% is offered;
+and the sensors followed as shipped are the processor, the board left out at once where it is
+not read. Still to be done on the machine itself: the floor test, a reading of the chip at boot
+through superio(4) on board 208, and the coprocessor's temperature, which on that board waits on
+its management link ([os-xgs-npu#1172](https://github.com/AbdelmonemAwad/os-xgs-npu/issues/1172)).
+
 ## Where the details are
 
 **[DESIGN.md](DESIGN.md)** is the contract, not a summary: what the hardware allows and what it

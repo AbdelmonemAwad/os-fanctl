@@ -295,6 +295,62 @@
         }
       ]
     },
+    "xgs-116": {
+      "display": "XGS 116 and 116w (board AMDA0208)",
+      "comment": [
+        "Written from what the owner of an XGS 116 r1 (AMDA0208-0001, board revision 05) read on",
+        "his own machine and reported in os-fanctl#61 on 2026-11-18. No XGS 116 has been in front",
+        "of this project, so nothing in this entry was measured here. Matched by the assembly in",
+        "the planar serial, as os-xgs-npu's models.py reads it, and not by the board revision,",
+        "which is a revision of the circuit board and not the model: the 116w is the same board.",
+        "",
+        "The fan's temperatures are the processor and the board. The coprocessor (npu) is left",
+        "out on purpose: on this board its temperature comes over the coprocessor's management",
+        "link, which does not answer on the XGS 116 yet (os-xgs-npu#1172). A table-named group the machine",
+        "does not report yet counts as missing until it has been absent long enough, which would",
+        "hand a fan held at full back to the chip's own curve for the first minutes after an update."
+      ],
+      "match": {
+        "product": "^XGS$",
+        "serial": "AMDA0*208-"
+      },
+      "verify": {
+        "chip": "^NCT6779D$",
+        "hwm_base": "0xa30",
+        "channels": [
+          "SYSFAN",
+          "CPUFAN",
+          "AUXFAN0",
+          "AUXFAN1",
+          "AUXFAN2"
+        ]
+      },
+      "control": false,
+      "control_reason": "Watched, not driven, by this entry. The board's one fan is on the NCT6779D's CPUFAN header (chip ID 0xc562, monitoring window at 0xa30), read by its owner at 2,400-2,600 rpm under the chip's own SmartFan IV curve at 46-53 percent. He held it at 100 percent for 15 seconds and it went to 4,410-4,440 rpm and was handed back to SmartFan IV; he then held it at a fixed 100 percent through the daemon, with this plugin's own acceptance of an unconfirmed entry. Those are his readings on his machine; none was taken here. No floor has been measured on this board, so a curve or any duty below 100 percent is not offered; and control stays off in the table until a second reading on this board and the floor test have been made.",
+      "fans": [
+        {
+          "channel": "CPUFAN",
+          "label": "chassis fan",
+          "sensors": [
+            "cpu",
+            "board"
+          ],
+          "drive": true,
+          "drive_reason": "A duty written to this channel moved this fan: 100 percent took it from about 2,454 rpm to 4,410-4,440 rpm, read by the owner of an XGS 116 r1 on 2026-11-18 (os-fanctl#61).",
+          "floor": null,
+          "floor_source": "not measured",
+          "tach": "turning",
+          "response": {
+            "responded": true,
+            "from_pct": 50,
+            "to_pct": 100,
+            "rpm_before": 2454,
+            "rpm_after": 4410,
+            "measured": "XGS 116 r1 (AMDA0208-0001, board revision 05), 2026-11-18, by its owner at the machine, reported in os-fanctl#61: configctl fanctl set CPUFAN 100 15 from SmartFan IV at 46-53 percent; the tachometer went from about 2,454 rpm to a stable 4,410-4,440 rpm and the channel was handed back to SmartFan IV after 15 seconds (status ok, verdict turning, restored true). from_pct is the middle of the 46-53 percent he read; the original 40x20 mm fan had been replaced by a quieter 40x20 mm PWM fan on the same four-pin header."
+          }
+        }
+      ]
+    },
     "sophos-xg-family": {
       "display": "Sophos XG / XGS (model not measured)",
       "comment": [
