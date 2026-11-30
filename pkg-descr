@@ -47,6 +47,10 @@ and what is wanted in it is a measurement rather than a datasheet.
 Plugin Changelog
 ================
 
+1.1.10
+
+* An XGS 116 entry that watches its fan
+
 1.1.9
 
 * two sensor groups, offered where a machine reports them: the memory
