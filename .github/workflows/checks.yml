@@ -207,7 +207,15 @@ jobs:
   contract:
     uses: AbdelmonemAwad/os-xgs-npu/.github/workflows/plugin-contract.yml@main
 
-  # The appliance models this plugin's issue forms offer, held to os-xgs-npu's one table of them, and
-  # this repository held to os-xgs-npu's family.json. os-xgs-npu's plugin-family-check workflow.
+  # The appliance models this plugin's issue forms offer and the fans it knows (fans.json, every model
+  # of the two families with a driver), held to os-xgs-npu's one table of them, and this repository
+  # held to os-xgs-npu's family.json. fans.json has no entry yet for the three ARMADA models below: they
+  # are printed, not failed, until it has; any other model it leaves out fails. os-xgs-npu's
+  # plugin-family-check workflow.
   family:
     uses: AbdelmonemAwad/os-xgs-npu/.github/workflows/plugin-family-check.yml@main
+    with:
+      models: |
+        .github/ISSUE_TEMPLATE/*.yml:run
+        src/opnsense/scripts/fanctl/fans.json:armada,octeontx
+      known_gaps: XGS 87, XGS 107, XGS 138
