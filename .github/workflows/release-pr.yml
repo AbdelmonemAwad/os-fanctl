@@ -31,7 +31,10 @@ jobs:
     uses: AbdelmonemAwad/os-xgs-npu/.github/workflows/plugin-release-pr.yml@main
     with:
       dry_run: ${{ inputs.dry_run || false }}
+    # contents and pull requests for the release branch and its pull request, actions to start
+    # checks.yml on it and read that run, statuses to put each of its jobs on the pull request's commit
     permissions:
       contents: write
       pull-requests: write
       actions: write
+      statuses: write
