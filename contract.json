@@ -1,0 +1,74 @@
+{
+  "contract": 1,
+  "plugin": "os-fanctl",
+  "scanned": "26.7.10",
+  "files": [
+    "/usr/local/etc/rc.configure_plugins",
+    "/usr/local/etc/rc.d/configd",
+    "/usr/local/opnsense/mvc/app/config/config.php",
+    "/usr/local/opnsense/mvc/app/views/layout_partials/base_form.volt",
+    "/usr/local/opnsense/mvc/script/load_phalcon.php",
+    "/usr/local/opnsense/mvc/script/run_migrations.php",
+    "/usr/local/opnsense/scripts/firmware/register.php",
+    "/usr/local/opnsense/service/conf/actions.d/actions_system.conf"
+  ],
+  "runtime": [
+    "/usr/local/etc/rc.conf.d",
+    "/usr/local/sbin/smartctl"
+  ],
+  "classes": {
+    "OPNsense\\Base\\ApiMutableModelControllerBase": [],
+    "OPNsense\\Base\\ApiMutableServiceControllerBase": [
+      "reconfigureAction",
+      "reconfigureForceRestart",
+      "serviceEnabled"
+    ],
+    "OPNsense\\Base\\BaseModel": [
+      "performValidation"
+    ],
+    "OPNsense\\Base\\FieldTypes\\BooleanField": [],
+    "OPNsense\\Base\\FieldTypes\\CSVListField": [],
+    "OPNsense\\Base\\FieldTypes\\IntegerField": [],
+    "OPNsense\\Base\\FieldTypes\\OptionField": [],
+    "OPNsense\\Base\\FieldTypes\\TextField": [],
+    "OPNsense\\Base\\IndexController": [
+      "getForm",
+      "indexAction"
+    ],
+    "OPNsense\\Base\\Messages\\Message": [],
+    "OPNsense\\Core\\Backend": [
+      "configdRun",
+      "configdpRun"
+    ]
+  },
+  "functions": [
+    "configd_run"
+  ],
+  "hooks": [
+    "configure",
+    "services"
+  ],
+  "events": [
+    "bootup"
+  ],
+  "configd": [
+    "webgui restart"
+  ],
+  "javascript": [
+    "ajaxCall",
+    "ajaxGet",
+    "formatTokenizersUI",
+    "mapDataToFormUI",
+    "saveFormToEndpoint",
+    "updateServiceControlUI"
+  ],
+  "unchecked": {
+    "/boot/kernel/ugold.ko": "FreeBSD's kernel module",
+    "/usr/local/bin/ipmitool": "ipmitool's package",
+    "/usr/local/opnsense/mvc/app/models/OPNsense/XGS/Menu/Menu.xml": "os-xgs-npu's",
+    "/usr/local/opnsense/scripts/npuctl/mgmt-link.sh": "os-xgs-npu's",
+    "/usr/local/opnsense/scripts/xgs/npu-run.sh": "os-xgs-npu's",
+    "/usr/local/sbin/xgs3300-sensors": "os-xgs-npu's sensor tool",
+    "/var/lib/php/tmp/opnsense_menu_cache.xml": "OPNsense's menu cache: core's MenuSystem.php names it in PHP's tempDir at run time. Removed so that the menu is read again with this plugin's entries"
+  }
+}

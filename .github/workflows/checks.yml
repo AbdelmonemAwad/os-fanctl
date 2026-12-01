@@ -199,3 +199,15 @@ jobs:
         run: |
           [ -f tools/check-strings.py ] || { echo "not this plugin yet"; exit 0; }
           python3 tools/check-strings.py
+
+  # What this plugin relies on in OPNsense - contract.json at the repository's root: the files, the
+  # classes and their methods, the configd actions, the hooks and the config.xml paths it uses - read
+  # against opnsense/core and opnsense/plugins at the release os-xgs-npu's compat.json records, and its
+  # classes loaded by PHP against theirs. os-xgs-npu's plugin-contract workflow, the same for every plugin.
+  contract:
+    uses: AbdelmonemAwad/os-xgs-npu/.github/workflows/plugin-contract.yml@main
+
+  # The appliance models this plugin's issue forms offer, held to os-xgs-npu's one table of them, and
+  # this repository held to os-xgs-npu's family.json. os-xgs-npu's plugin-family-check workflow.
+  family:
+    uses: AbdelmonemAwad/os-xgs-npu/.github/workflows/plugin-family-check.yml@main
