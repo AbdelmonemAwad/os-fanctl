@@ -1,0 +1,25 @@
+#-
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+#
+name: released
+
+# What follows a release once it is published. release.yml makes the release a draft, and
+# os-xgs-npu-release-signing publishes it once it is signed - with that repository's own token, which
+# starts this, as a release published with this repository's own token never would.
+#
+# Software Heritage is asked to save this repository, so that a copy of it as the release left it is
+# kept there, dated, for good. os-xgs-npu's plugin-archive workflow, the same for every plugin; an
+# archive's error is a warning there and never undoes the release.
+
+on:
+  release:
+    types: [ published ]
+
+permissions:
+  contents: read
+
+jobs:
+  archive:
+    if: startsWith(github.event.release.tag_name, 'v')
+    uses: AbdelmonemAwad/os-xgs-npu/.github/workflows/plugin-archive.yml@main

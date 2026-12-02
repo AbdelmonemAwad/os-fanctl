@@ -1,5 +1,6 @@
 #!/bin/sh
-# Copyright (C) 2026 Abdelmonem Awad <eg2@live.com>. BSD 2-Clause License.
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>. BSD 2-Clause License.
 #
 # Build an installable OPNsense plugin package from this repository.
 #
@@ -48,6 +49,7 @@ usage()
 	echo "usage: sh tools/make-package.sh [-o OUTDIR] [-c CATEGORY]" >&2
 	echo "  -o  where to leave the .pkg file (default: the current directory)" >&2
 	echo "  -c  pkg category (default: PLUGIN_CATEGORY from the Makefile, or misc)" >&2
+	echo "make-package.sh, from os-fanctl (https://github.com/AbdelmonemAwad/os-fanctl)" >&2
 	exit 2
 }
 

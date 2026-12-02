@@ -1,5 +1,6 @@
 #!/usr/local/bin/python3
 """
+    SPDX-License-Identifier: BSD-2-Clause
     Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
     All rights reserved.
 
@@ -2112,6 +2113,7 @@ def daemon():
                             limit_c=options['limit_c'], panic_c=options['panic_c'])
 
     log('started in %s mode, deciding every %d seconds' % (options['mode'], options['interval']))
+    log('fanctl.py, from os-fanctl (https://github.com/AbdelmonemAwad/os-fanctl)')
 
     try:
         with Watchdog(hardware, watchdog_seconds(options)) as watchdog:

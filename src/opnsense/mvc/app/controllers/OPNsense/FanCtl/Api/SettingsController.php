@@ -1,7 +1,8 @@
 <?php
 
 /*
- * Copyright (C) 2026 Abdelmonem Awad <eg2@live.com>
+ * SPDX-License-Identifier: BSD-2-Clause
+ * Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
  * All rights reserved.
  *
  * Redistribution and use in source and binary forms, with or without

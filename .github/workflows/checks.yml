@@ -223,3 +223,9 @@ jobs:
         .github/ISSUE_TEMPLATE/*.yml:run
         src/opnsense/scripts/fanctl/fans.json:armada,octeontx
       known_gaps: XGS 87, XGS 107, XGS 138
+
+  # Every source file opens with its SPDX line and its author's copyright line, "Copyright (c) 2026
+  # Abdelmonem Awad", in its own comment style: a file without them fails, named. os-xgs-npu's
+  # plugin-headers workflow, the same for every plugin.
+  headers:
+    uses: AbdelmonemAwad/os-xgs-npu/.github/workflows/plugin-headers.yml@main
