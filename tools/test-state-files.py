@@ -3,9 +3,11 @@
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
 """The state files' temporaries (os-fanctl #64): a state file is written through '<name>.<pid>.tmp' and
 renamed, and the directory is synced after the rename as well as the file before it, by fanctl.py's
-write_json() and by response.py's _write_json(); a failed write leaves no temporary; and the controller,
-when it starts, removes the temporaries whose process is gone and nothing else - not one a running
-process may still rename, not the state files, not history.py's own temporaries.
+write_json() and by response.py's _write_json() - except after status.json, written every cycle; a failed
+write leaves no temporary; and the board-curve job, which cron runs every minute whether fan control is
+on or off, and the controller when it starts remove the temporaries whose process is gone and nothing
+else - not one a running process may still rename, not the state files, not history.py's own
+temporaries.
 
 Nothing here runs on a firewall or writes anywhere but a directory of its own that it removes. The
 syncs are counted by a stand-in for os.fsync that still syncs.
@@ -80,6 +82,25 @@ try:
     check('write_json leaves no temporary', sorted(os.listdir(scratch)) == ['status.json'],
           sorted(os.listdir(scratch)))
 
+    # status.json, written every cycle: the file synced, the directory not (write_status).
+    synced.clear()
+    os.fsync = counting_fsync
+    try:
+        fanctl.write_json(target, {'status': 'ok', 'cycle': 2}, sync_dir=False)
+    finally:
+        os.fsync = real_fsync
+    check('write_json with sync_dir=False syncs the file only', synced == ['file'], synced)
+    check('write_json with sync_dir=False writes the file and leaves no temporary',
+          fanctl.read_json(target) == {'status': 'ok', 'cycle': 2}
+          and sorted(os.listdir(scratch)) == ['status.json'], sorted(os.listdir(scratch)))
+    source = inspect.getsource(fanctl.write_status)
+    check('write_status writes status.json without the directory sync',
+          source.count('write_json(') == 1 and '}, sync_dir=False)' in source)
+    calls = [line.strip() for line in inspect.getsource(fanctl).splitlines()
+             if line.strip().startswith('write_json(')]
+    check('every other state file is written with the directory sync',
+          len([c for c in calls if 'STATUS' in c]) == 1 and all('sync_dir' not in c for c in calls), calls)
+
     # A write that fails takes its temporary away: the target's name is a directory here.
     occupied = os.path.join(scratch, 'held.json')
     os.mkdir(occupied)
@@ -149,14 +170,40 @@ try:
     check('a directory that is not there removes nothing and raises nothing',
           fanctl.remove_stale_temporaries(os.path.join(scratch, 'not-there')) == [])
 
-    # The daemon removes them when it starts: after the settings say it runs, before it restores a run
-    # that was killed and before the first state file it writes (the baseline, the status, the hold).
+    # tidy_temporaries(): the same on the state directory, and what it removed named in the log.
+    logged = []
+    real_log, real_dir = fanctl.log, fanctl.STATE_DIR
+    fanctl.log = lambda message, *rest: logged.append(message)
+    fanctl.STATE_DIR = state
+    try:
+        with open(os.path.join(state, 'held.json.%d.tmp' % dead), 'w') as handle:
+            handle.write('{}\n')
+        tidied = fanctl.tidy_temporaries()
+        again = fanctl.tidy_temporaries()
+    finally:
+        fanctl.log, fanctl.STATE_DIR = real_log, real_dir
+    check('tidy_temporaries removes them and names them in the log',
+          tidied == ['held.json.%d.tmp' % dead] and len(logged) == 1
+          and ('held.json.%d.tmp' % dead) in logged[0] and state in logged[0], logged)
+    check('tidy_temporaries with nothing to remove logs nothing', again == [] and len(logged) == 1, logged)
+
+    # The daemon removes them when it starts: before the settings are asked whether it runs - a box with
+    # fan control off keeps no stale temporary either - and before it restores a run that was killed and
+    # before the first state file it writes (the baseline, the status, the hold).
     source = inspect.getsource(fanctl.daemon)
-    start = source.find('remove_stale_temporaries()')
+    start = source.find('tidy_temporaries()')
     first_write = min(source.find(call) for call in ('capture_baseline(', 'write_status(', 'mark_held('))
-    check('the daemon removes them when it starts, before its first write',
-          0 < source.find("'not starting: fan control is turned off") < start < source.find('read_json(HELD)')
+    check('the daemon removes them when it starts, before the off check and before its first write',
+          0 < start < source.find("'not starting: fan control is turned off") < source.find('read_json(HELD)')
           < first_write, start)
+    # And the board-curve job, which cron runs every minute whether fan control is on or off.
+    source = inspect.getsource(fanctl.main)
+    verb = source.find("elif verb == 'board-curve':")
+    check('the minute board-curve job removes them before its own write',
+          0 < verb < source.find('tidy_temporaries()', verb) < source.find('board_curve()', verb), verb)
+    with open(ROOT / 'src' / 'etc' / 'cron.d' / 'fanctl', encoding='utf-8') as handle:
+        check('cron runs board-curve every minute',
+              '*\t*\t*\t*\t*\troot\t/usr/local/opnsense/scripts/fanctl/fanctl.py board-curve' in handle.read())
 finally:
     os.fsync = real_fsync
     if sleeper is not None:

@@ -506,7 +506,7 @@ def read_json(path, default=None):
         return default
 
 
-def write_json(path, document, mode=0o640):
+def write_json(path, document, mode=0o640, sync_dir=True):
     """Write a state file whole or not at all.
 
     A half-written baseline is the one file in this plugin that could actually
@@ -514,6 +514,10 @@ def write_json(path, document, mode=0o640):
     touched it, and a truncated one would describe a state the machine was
     never in. Written to a temporary name in the same directory and renamed,
     which on UFS and ZFS alike is what makes the replacement atomic.
+
+    sync_dir=False leaves the directory unsynced after the rename: for
+    status.json, written every cycle, whose rename lost to a reset costs
+    nothing (see write_status).
     """
     ensure_dirs()
     temporary = '%s.%d.tmp' % (path, os.getpid())
@@ -535,7 +539,8 @@ def write_json(path, document, mode=0o640):
     # file's blocks and not that entry. A reset soon after could keep the
     # temporary and lose the rename (os-fanctl #64), so the directory is synced
     # as well.
-    sync_directory(os.path.dirname(path))
+    if sync_dir:
+        sync_directory(os.path.dirname(path))
 
 
 def sync_directory(path):
@@ -601,6 +606,22 @@ def remove_stale_temporaries(directory=None):
     if removed:
         sync_directory(directory)
     return removed
+
+
+def tidy_temporaries():
+    """remove_stale_temporaries() on the state directory, and what it removed named in the log.
+
+    Called when the controller starts, before it asks whether fan control is
+    on, and by the board-curve job that cron runs every minute on every
+    appliance (cron.d/fanctl): fan control is off on most of them and the
+    controller is not started there, and on a board with a curve of its own
+    that job writes board-curve.json through write_json() as well. With nothing
+    to remove it is one read of the directory."""
+    left = remove_stale_temporaries()
+    if left:
+        log('removed %d temporary file(s) an earlier run left in %s: %s'
+            % (len(left), STATE_DIR, ', '.join(left)))
+    return left
 
 
 def read_pid(path):
@@ -2143,14 +2164,13 @@ def daemon():
     key, entry = match_model(table)
     hardware = Hardware()
 
+    # Before the settings are asked whether to run: a temporary is stale whether
+    # or not fan control is on (os-fanctl #64).
+    tidy_temporaries()
+
     if not options['enabled']:
         log('not starting: fan control is turned off in the settings')
         return 1
-
-    left = remove_stale_temporaries()
-    if left:
-        log('removed %d temporary file(s) an earlier run left in %s: %s'
-            % (len(left), STATE_DIR, ', '.join(left)))
 
     # Whatever the last run left behind, put it right before adding to it. A
     # held.json on disk at this moment is the signature of a run that was
@@ -2700,6 +2720,12 @@ def write_status(options, key, entry, found, reading, lines, decisions, state):
     # that nobody can later pass the wrong one to the part that decides.
     shown = with_superio(reading)
 
+    # Not the directory after it (write_json's sync_dir): this file is written
+    # every cycle, ten seconds by default, and a directory sync each time is
+    # some 8,640 synchronous metadata writes a day, on a system disk that is
+    # eMMC on some appliances. A rename of it lost to a reset costs nothing:
+    # the next cycle writes it again, and its temporary is removed by
+    # tidy_temporaries() (os-fanctl #64).
     write_json(STATUS, {
         'status': 'ok',
         'at': time.time(),
@@ -2718,7 +2744,7 @@ def write_status(options, key, entry, found, reading, lines, decisions, state):
         'fans': fans,
         'temperatures': shown,
         'incident': read_json(INCIDENT),
-    })
+    }, sync_dir=False)
 
     # The history, fed from the reading this cycle already took. It reads nothing:
     # no second sysctl call, no second pass over the chip window, and above all no
@@ -3368,6 +3394,7 @@ def main(argv):
         elif verb == 'status':
             _print(status())
         elif verb == 'board-curve':
+            tidy_temporaries()
             result = board_curve()
             _print(result)
             return 0 if result['status'] == 'ok' else 1
