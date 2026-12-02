@@ -47,6 +47,13 @@ and what is wanted in it is a measurement rather than a datasheet.
 Plugin Changelog
 ================
 
+1.1.11
+
+* Source headers put right and checked, each release saved at Software
+  Heritage, and where the scripts come from in their usage
+* Official source and credit: a notice in the README, the full text in
+  NOTICE, and the origin lines in each source file's header
+
 1.1.10
 
 * An XGS 116 entry that watches its fan
