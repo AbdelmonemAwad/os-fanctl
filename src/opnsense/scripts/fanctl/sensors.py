@@ -2335,6 +2335,7 @@ def _cli():
             wanted = arg
         else:
             sys.stderr.write((_cli.__doc__ or '').strip().splitlines()[0] + '\n')
+            sys.stderr.write('sensors.py, from os-fanctl (https://github.com/AbdelmonemAwad/os-fanctl)\n')
             return 1
 
     tracker = Tracker() if watch else None

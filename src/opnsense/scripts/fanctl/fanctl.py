@@ -2113,6 +2113,7 @@ def daemon():
                             limit_c=options['limit_c'], panic_c=options['panic_c'])
 
     log('started in %s mode, deciding every %d seconds' % (options['mode'], options['interval']))
+    log('fanctl.py, from os-fanctl (https://github.com/AbdelmonemAwad/os-fanctl)')
 
     try:
         with Watchdog(hardware, watchdog_seconds(options)) as watchdog:

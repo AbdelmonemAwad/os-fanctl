@@ -49,6 +49,7 @@ usage()
 	echo "usage: sh tools/make-package.sh [-o OUTDIR] [-c CATEGORY]" >&2
 	echo "  -o  where to leave the .pkg file (default: the current directory)" >&2
 	echo "  -c  pkg category (default: PLUGIN_CATEGORY from the Makefile, or misc)" >&2
+	echo "make-package.sh, from os-fanctl (https://github.com/AbdelmonemAwad/os-fanctl)" >&2
 	exit 2
 }
 
