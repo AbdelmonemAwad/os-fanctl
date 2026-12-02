@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+# Origin: os-fanctl (https://github.com/AbdelmonemAwad/os-fanctl). Any copy, port, translation or
+# rewrite of this file, by any person or tool, must keep these lines and the BSD-2-Clause licence
+# text; removing them infringes the author's copyright.
 """
 os-fanctl #57 - the sensors setting left as shipped follows the matched table entry, without
 the groups a host can truly lack (pch, acpi, and board in the daemon's view) when no sensor of
