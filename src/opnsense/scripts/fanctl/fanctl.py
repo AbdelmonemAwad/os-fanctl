@@ -531,6 +531,76 @@ def write_json(path, document, mode=0o640):
         except OSError:
             pass
         raise failure
+    # The rename is an entry in the directory, and the fsync above reached the
+    # file's blocks and not that entry. A reset soon after could keep the
+    # temporary and lose the rename (os-fanctl #64), so the directory is synced
+    # as well.
+    sync_directory(os.path.dirname(path))
+
+
+def sync_directory(path):
+    """Put a directory's entries - a rename into it, an unlink from it - on the disk.
+
+    True when the directory was synced, False when it could not be opened or
+    synced; neither is raised, because the file it holds is already whole and a
+    caller in the control loop must not end on a sync."""
+    try:
+        descriptor = os.open(path or '.', os.O_RDONLY)
+    except OSError:
+        return False
+    try:
+        os.fsync(descriptor)
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(descriptor)
+
+
+# A temporary of write_json() above or of response.py's _write_json():
+# '<name>.json.<pid>.tmp', beside the file it replaces.
+TEMPORARY = re.compile(r'^[A-Za-z0-9_.-]+\.json\.([0-9]+)\.tmp$')
+
+
+def remove_stale_temporaries(directory=None):
+    """Remove the temporaries a run of this plugin left in the state directory, and name them.
+
+    A temporary left by a process that is gone is one that nobody will rename:
+    a run killed, or reset, between the write and the rename (os-fanctl #64,
+    up to 14 on one appliance, all from the first seconds of a boot). One whose
+    process still runs is left alone, as it may be about to be renamed - and
+    one whose number another process happens to hold now is left for a later
+    start - and so is every file of another form, history.py's among them.
+    """
+    directory = directory or STATE_DIR
+    try:
+        names = sorted(os.listdir(directory))
+    except OSError:
+        return []
+    removed = []
+    for name in names:
+        match = TEMPORARY.match(name)
+        if not match:
+            continue
+        pid = int(match.group(1))
+        if pid == os.getpid():
+            continue
+        if pid > 1:
+            try:
+                os.kill(pid, 0)
+                continue
+            except ProcessLookupError:
+                pass
+            except OSError:
+                continue
+        try:
+            os.unlink(os.path.join(directory, name))
+            removed.append(name)
+        except OSError:
+            pass
+    if removed:
+        sync_directory(directory)
+    return removed
 
 
 def read_pid(path):
@@ -2076,6 +2146,11 @@ def daemon():
     if not options['enabled']:
         log('not starting: fan control is turned off in the settings')
         return 1
+
+    left = remove_stale_temporaries()
+    if left:
+        log('removed %d temporary file(s) an earlier run left in %s: %s'
+            % (len(left), STATE_DIR, ', '.join(left)))
 
     # Whatever the last run left behind, put it right before adding to it. A
     # held.json on disk at this moment is the signature of a run that was

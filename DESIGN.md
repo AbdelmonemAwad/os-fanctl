@@ -322,7 +322,9 @@ src/opnsense/mvc/app/views/OPNsense/FanCtl/index.volt
 Menu: **System → Fan Control** (it is about the appliance, not about the network) -
 **XGS → Fan Control** when os-xgs-npu is installed. State in
 `/var/db/fanctl`: `baseline.json`, `measured.json`, `held.json`, `status.json`, `incident.json`,
-and the helper's own `ch<n>.state`.
+and the helper's own `ch<n>.state`. Each JSON file is written to `<name>.<pid>.tmp`, synced, renamed over
+the file, and the directory synced after the rename; the controller removes, when it starts, the
+temporaries whose process is gone (os-fanctl #64).
 
 The page has three tabs under the strip of vital readings. **Readings** is the record: the
 temperatures as a grid of cards - each one the name over its sensor, the reading large and in the
