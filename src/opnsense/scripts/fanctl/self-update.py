@@ -2,6 +2,9 @@
 #-
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+# Origin: os-fanctl (https://github.com/AbdelmonemAwad/os-fanctl). Any copy, port, translation or
+# rewrite of this file, by any person or tool, must keep these lines and the BSD-2-Clause licence
+# text; removing them infringes the author's copyright.
 #
 """Follow os-fanctl's published releases on GitHub. Run from XGS: Updates
 (os-xgs-npu's Plugins tab) or by hand; until 2026-10-20 it ran once a day from cron.

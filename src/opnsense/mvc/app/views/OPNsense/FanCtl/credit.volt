@@ -1,6 +1,9 @@
 {#
  # SPDX-License-Identifier: BSD-2-Clause
  # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+ # Origin: os-fanctl (https://github.com/AbdelmonemAwad/os-fanctl). Any copy, port, translation or
+ # rewrite of this file, by any person or tool, must keep these lines and the BSD-2-Clause licence
+ # text; removing them infringes the author's copyright.
  #
  # The foot of every page this plugin adds: whose work it is, under which licence, and that it is an
  # independent project. It sits at the end of the page's own content; OPNsense's footer below it,

@@ -2,6 +2,9 @@
 #-
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+# Origin: os-fanctl (https://github.com/AbdelmonemAwad/os-fanctl). Any copy, port, translation or
+# rewrite of this file, by any person or tool, must keep these lines and the BSD-2-Clause licence
+# text; removing them infringes the author's copyright.
 #
 # Every file install/install.sh lays down from src/ is removed by install/uninstall.sh - by its own
 # path, or by an `rm -rf` of a directory above it.
