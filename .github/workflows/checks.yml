@@ -86,6 +86,12 @@ jobs:
       - name: The memory's card and the hottest port PHY's, on the page and the widget
         run: python3 tools/test-readings-cards.py
 
+      # A state file is renamed over from '<name>.<pid>.tmp' and the directory is synced after the
+      # rename, and the controller removes, when it starts, the temporaries whose process is gone and
+      # nothing else (os-fanctl #64). A directory of the test's own; nothing on a firewall.
+      - name: The state files' temporaries
+        run: python3 tools/test-state-files.py
+
   syntax:
     name: syntax
     runs-on: ubuntu-latest
