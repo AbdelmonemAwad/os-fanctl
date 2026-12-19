@@ -21,9 +21,39 @@ body:
     id: appliance
     attributes:
       label: Appliance
+      description: The model on the front; a "w" model is its model.
       options:
+        - Sophos XGS 87
+        - Sophos XGS 107
+        - Sophos XGS 116
+        - Sophos XGS 126
         - Sophos XGS 136
+        - Sophos XGS 138
+        - Sophos XGS 2100
+        - Sophos XGS 2300
+        - Sophos XGS 3100
         - Sophos XGS 3300
+        - Sophos XGS 4300
+        - Sophos XGS 4380
+        - Sophos XGS 4500
+        - Sophos XGS 4580
+        - Sophos XGS 5500
+        - Sophos XGS 5510
+        - Sophos XGS 5580
+        - Sophos XGS 6500
+        - Sophos XGS 6510
+        - Sophos XGS 6580
+        - Sophos XGS 7500
+        - Sophos XGS 7580
+        - Sophos XGS 8500
+        - Sophos XGS 88
+        - Sophos XGS 108
+        - Sophos XGS 118
+        - Sophos XGS 128
+        - Sophos XGS 2180
+        - Sophos XGS 2380
+        - Sophos XGS 3180
+        - Sophos XGS 3380
         - Sophos XG (an older model)
         - Another machine
     validations:
