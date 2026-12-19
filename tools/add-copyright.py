@@ -112,6 +112,7 @@ def transform(path, text, k):
 
 def main(argv):
     write = "--write" in argv
+    checked = 0
     changed = []
     for path in tracked():
         k = kind(path)
@@ -122,6 +123,7 @@ def main(argv):
                 text = f.read()
         except (OSError, UnicodeDecodeError):
             continue
+        checked += 1
         new = transform(path, text, k)
         if new is None:
             continue
@@ -132,9 +134,12 @@ def main(argv):
     for p in changed:
         print(("added: " if write else "missing: ") + p)
     if changed and not write:
-        print("%d file(s) lack the copyright line; run with --write" % len(changed))
+        print("%d of %d file(s) checked lack the copyright line; run with --write" % (len(changed), checked))
         return 1
-    print("%d file(s) %s" % (len(changed), "given the copyright line" if write else "checked, every source file carries it"))
+    if write:
+        print("%d file(s) checked, %d given the copyright line" % (checked, len(changed)))
+    else:
+        print("%d file(s) checked, every source file carries it" % checked)
     return 0
 
 
