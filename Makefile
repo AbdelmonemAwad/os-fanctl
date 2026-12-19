@@ -10,7 +10,7 @@
 # lines, or presenting such a work without them, infringes the author's copyright.
 #
 PLUGIN_NAME=		fanctl
-PLUGIN_VERSION=		1.1.10
+PLUGIN_VERSION=		1.1.11
 PLUGIN_COMMENT=		Fan control for appliances whose vendor fan curve is gone
 PLUGIN_MAINTAINER=	eg2@live.com
 
