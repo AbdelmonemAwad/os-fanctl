@@ -47,6 +47,14 @@ and what is wanted in it is a measurement rather than a datasheet.
 Plugin Changelog
 ================
 
+1.1.11
+
+* State files: the directory is synced after each rename, and
+  temporaries left by a process that is gone are removed with fan
+  control on or off, and named in the system log
+* Every source file names where it comes from and carries the project's
+  notice; fanctl.py writes it to the system log once at each start
+
 1.1.10
 
 * An XGS 116 entry that watches its fan
