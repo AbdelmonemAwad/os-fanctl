@@ -49,13 +49,11 @@ Plugin Changelog
 
 1.1.11
 
-* Source headers put right and checked, each release saved at Software
-  Heritage, and where the scripts come from in their usage
-* Official source and credit: a notice in the README, the full text in
-  NOTICE, and the origin lines in each source file's header
-* State files: the directory synced after the rename, and stale
-  temporaries removed with fan control on or off
-* Origin lines made stricter, and the notices with them
+* State files: the directory is synced after each rename, and
+  temporaries left by a process that is gone are removed with fan
+  control on or off, and named in the system log
+* Every source file names where it comes from and carries the project's
+  notice; fanctl.py writes it to the system log once at each start
 
 1.1.10
 
