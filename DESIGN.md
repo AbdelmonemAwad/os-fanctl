@@ -353,8 +353,8 @@ and the wait for that pidfile is **polled**, a tenth of a second at a time, beca
 
 ### 11.1 Why there is a record at all
 
-The owner of the reference appliance measured this by hand, with the lid off and a stopwatch
-(**R**, reported by the owner and consistent with this machine's own readings):
+This was measured by hand on the reference appliance, with the lid off and a stopwatch
+(**R**, reported, and consistent with this machine's own readings):
 
 | | fan | CPU | chipset |
 |---|---|---|---|
@@ -435,7 +435,7 @@ The layout it settled on is the shape §12.4 describes — the four silent chann
 ```
 
 That slot is 57.0 / 53.0 / 52.0 / 52.0 C on the cores, 47.0 C at the chipset, 27.9 and 29.9 C at
-the board zones, 38% busy and 5113 rpm — **the same machine that read 81 C during the owner's test,
+the board zones, 38% busy and 5113 rpm — **the same machine that read 81 C during the test by hand,
 with the fan still at 100%.** The load moved and the fan did not, which is condition 2 of §12.5
 arguing for itself out of a single sample.
 
@@ -578,13 +578,13 @@ recorded as rejected with the rule that rejected it, and the page shows those co
 
 2. **The load must not have moved** — the CPU busy percentage may differ by at most 10 points
    between the two sides. This is the one that matters, and it was not a theoretical worry: the
-   reference machine's CPU was at 75–81 C during the owner's test and at **65–66 C an hour later
+   reference machine's CPU was at 75–81 C during the test by hand and at **65–66 C an hour later
    with the fan still at 100%** (**V**, `dev.cpu.0.temperature` = 66.0C at duty 100,
    2026-09-22) — a bigger swing than the entire effect being measured, and none of it was the fan.
 
 3. **The reading must have settled** — 240 seconds, four sample intervals. Two time constants sit
    on top of each other and only the slower matters: the fan reaches its new speed inside one
-   sample, and the chassis does not. The owner's own measurement ran two minutes and the CPU was
+   sample, and the chassis does not. The measurement by hand ran two minutes and the CPU was
    still moving at the end of it. The estimator does **not** assume 240 s is enough; it compares
    the two halves of the settling window's tail and, where the reading was still moving by more
    than one whole degree, marks the pair and the page says the figure is a **lower bound** — what
@@ -686,7 +686,7 @@ working, because the sentence is an argument and an argument that hides its evid
   rule answers the opposite question and gets the opposite answer.
 
 **Panel 3 — the comparison that started all this**, when there is one: the plugin's own version of
-the owner's stopwatch, drawn straight from the two ends of the measured span.
+the measurement by stopwatch, drawn straight from the two ends of the measured span.
 
 | | fan | hottest sensor | chipset |
 |---|---|---|---|

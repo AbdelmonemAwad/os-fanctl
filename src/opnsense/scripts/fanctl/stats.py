@@ -54,11 +54,11 @@
     with gaps in it says so rather than quietly averaging over the samples it
     happens to have.
 
-    THE HARD JOB is the one the owner of the reference appliance had to do by
+    THE HARD JOB is the one that had to be done on the reference appliance by
     hand with a stopwatch: how much cooler does this chassis get for more fan?
-    He measured 1332 rpm at 20% duty with the CPU at 81 C, then 5844 rpm at
+    The fan turned 1332 rpm at 20% duty with the CPU at 81 C, then 5844 rpm at
     100% with the CPU at 75-80 C, and the chipset going UP two degrees - a 4.4x
-    increase in fan speed for about six degrees (V, reported by the owner and
+    increase in fan speed for about six degrees (V, reported, and
     consistent with this machine's own readings). The plugin has every number
     that measurement needed. It should not make anybody take it by hand again.
 
@@ -101,7 +101,7 @@
         because a machine that got busier while the fan sped up will show the
         fan doing nothing, and one that went idle at the same moment will show
         the fan working miracles. This was not a theoretical worry on the
-        reference machine: its CPU was at 75-81 C during the owner's test and
+        reference machine: its CPU was at 75-81 C during the test by hand and
         at 66-68 C afterwards with the fan still at 100% (V,
         dev.cpu.0.temperature read 68.0C at 100% duty, 2026-09-22), which is a
         bigger swing than the entire effect being measured, and none of it was
@@ -205,7 +205,7 @@ LADDER_C = (60, 70, 80)
 # reason the previous version gave for it does not survive arithmetic. That
 # reason was "below this the temperature change is smaller than the sensors'
 # own resolution" - but the reference appliance gives about 0.75 C per ten
-# points (V, from the owner's own 20 -> 100 measurement: 6 C over 80 points),
+# points (V, from the 20 -> 100 measurement by hand: 6 C over 80 points),
 # so a ten-point step there moves the CPU by three quarters of one quantisation
 # step of a sensor whose resolution is 1 C. Ten points does not clear the
 # resolution on this machine; it is simply the smallest step worth recording.
@@ -231,7 +231,7 @@ MAX_BUSY_DRIFT_PCT = 10
 # Two time constants sit on top of each other and only the slower one matters.
 # The fan reaches its new speed in seconds - fanctl-io reports rpm_stable and
 # the reference fan went 1332 to 5844 rpm well inside one sample (V). The
-# CHASSIS does not: the owner's own measurement ran for two minutes and the CPU
+# CHASSIS does not: the measurement by hand ran for two minutes and the CPU
 # was still moving at the end of it, and the chipset - a passively cooled part
 # with a large thermal mass - had moved two degrees in the wrong direction by
 # then and may not have finished.
@@ -301,7 +301,7 @@ MIN_SPAN_PCT = 20
 # refuses below 30% and the shipped floor is 40% (D, hard_floor_pct in
 # `fanctl-io identify`; DESIGN section 9) - and the fan noise between here and
 # there is the entire cost. The reference appliance measures 0.75 and lands
-# below this line, which is the answer the owner reached with a stopwatch.
+# below this line, which is the answer reached by hand with a stopwatch.
 POOR_SLOPE_DEGREES = 1.0
 
 
@@ -739,8 +739,8 @@ def response(steps, sensors=None, per_points=10, resolution_decic=None):
             'from_pct': low_duty,
             'to_pct': high_duty,
             # What the measured span bought, and nothing beyond it. For the
-            # reference appliance's own 20 -> 100 pairs this is the 6 C the
-            # owner measured with a stopwatch, not a figure for a 0 -> 100
+            # reference appliance's own 20 -> 100 pairs this is the 6 C
+            # measured by hand with a stopwatch, not a figure for a 0 -> 100
             # range no fan on this machine can be asked for.
             'span_c': None if (middle is None or not span)
                       else _round(middle * span / float(per_points)),
@@ -824,8 +824,8 @@ def verdict(answer, hottest_sensor, headroom_c=None, throttled=None):
                          the cooling is not the benefit.
       trend.inverse      this sensor got HOTTER with more fan. Not an error.
                          The chipset on the reference machine went up two
-                         degrees when the fan went to full (V, reported by the
-                         owner), which is what a chassis does when more air is
+                         degrees when the fan went to full (V, reported), which
+                         is what a chassis does when more air is
                          pulled across the hot parts and over that one.
 
     And two qualifiers, either of which attaches to whichever code was chosen:

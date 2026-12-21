@@ -32,7 +32,7 @@ name: release
 # from the builder. Cutting a release is: write the tag message, push the tag.
 #
 # A release is made a draft here, with the package and its checksum, and published by the
-# owner's private signing repository once it has signed it (since 2026-11-07): the tag's
+# project's private signing repository once it has signed it (since 2026-11-07): the tag's
 # archive, its manifest and the manifest's signature are added to the draft, and the release
 # is published with them - its files cannot be added afterwards, GitHub takes none into a
 # published release here. A firewall installs a release only as signed (SIGNED RELEASES in
@@ -239,8 +239,8 @@ jobs:
       - name: Make the release a draft, with its files
         if: env.TAG != ''
         env:
-          # The job token, with the contents:write granted above and nothing else. There
-          # is no secret of the owner's in this step.
+          # The job token, with the contents:write granted above and nothing else. No
+          # repository secret is used in this step.
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu

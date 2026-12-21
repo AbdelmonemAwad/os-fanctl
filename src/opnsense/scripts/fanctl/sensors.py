@@ -1144,7 +1144,7 @@ def read_drives():
 #                 What sits near it was decided by whoever laid the board out,
 #                 and there is no register that records it. On this appliance
 #                 one of AUXTIN0-3 may be the input near the power supply -
-#                 whose fan the owner also replaced and for which no sensor
+#                 whose fan was also replaced and for which no sensor
 #                 exists anywhere else - and there is no way to find out from
 #                 software.
 #
