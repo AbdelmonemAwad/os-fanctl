@@ -47,6 +47,11 @@ and what is wanted in it is a measurement rather than a datasheet.
 Plugin Changelog
 ================
 
+1.1.12
+
+* Wording: signing, private reports and the reference appliance's records
+  stated without naming a person
+
 1.1.11
 
 * State files: the directory is synced after each rename, and
