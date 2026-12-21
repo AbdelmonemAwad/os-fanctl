@@ -104,10 +104,10 @@
             "to_pct": 100,
             "rpm_before": 1332,
             "rpm_after": 5844,
-            "measured": "XG 330 rev 2, 2026-09-22, by the owner at the machine: the channel was taken over from SmartFan IV, held at 100%, and the tachometer went from 1332 rpm to 5844 rpm - 4.4 times. Handing it back restored mode 4 (SmartFan IV) at raw 50. This is the fact that 'response' exists to record, and it cannot be obtained by reading."
+            "measured": "XG 330 rev 2, 2026-09-22, at the machine: the channel was taken over from SmartFan IV, held at 100%, and the tachometer went from 1332 rpm to 5844 rpm - 4.4 times. Handing it back restored mode 4 (SmartFan IV) at raw 50. This is the fact that 'response' exists to record, and it cannot be obtained by reading."
           },
           "confirmed": "XG 330 rev 2 (smbios.planar.version 330r2), 2026-09-22. (1) The channel reports a real fan: dev.ncthwm.0.SYSFAN read 935-954 rpm over 90 samples, and a userland reader with no write primitive in it read the same number out of the EC window - 941 = 0x03AD (V). (2) The board's own SmartFan IV curve asks this channel for raw 50 - 20% - while the CPU cores sat at 80 C (V). That is the finding this whole plugin turns on: the vendor's curve was tuned for the high-rpm fan the appliance shipped with, and on the fan that is in it now, 20% is almost nothing. (3) Taking the channel over required the MODE to be written before the duty: with the duty first, the chip put its own 0x32 back inside the verify window and the write was refused - 'wrote 0xff to register 0x109 and read back 0x32 (mask 0xff), twice' (V). (4) At 100% the fan reached 5844 rpm and the CPU fell from 81 C to 75-80 C, six degrees for 4.4 times the fan speed, while the chipset went UP from 54.0 C to 56.0 C (V). This chassis is a restricted duct and this fan has little static pressure; anybody expecting a fan curve to be worth many degrees on this machine should read that number first.",
-          "fan_fitted": "Noctua NF-A4x20 PWM, fitted by the owner in place of the original Sophos 40x20 (R, the owner's own account; what is V is the behaviour: ~5844 rpm at 100% and 1332 rpm at 20%).",
+          "fan_fitted": "Noctua NF-A4x20 PWM, fitted in place of the original Sophos 40x20 (R, reported; what is V is the behaviour: ~5844 rpm at 100% and 1332 rpm at 20%).",
           "curve_note": "A curve for this channel has to start well above 20%, because 20% is what the board was already asking for while the machine was at 80 C."
         },
         {

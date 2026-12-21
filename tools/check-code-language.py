@@ -12,7 +12,7 @@
 #
 """Keep Arabic out of the code. It belongs in the translation files and nowhere else.
 
-The rule is the owner's, and it is a good one for a project meant to be read by people
+The rule holds because the project is meant to be read by people
 who do not read Arabic: source, comments, commit messages, identifiers and log lines stay
 in English, and every Arabic word lives in a catalogue where a translator can find it and
 a reviewer can diff it. A sentence written straight into a template cannot be reviewed by

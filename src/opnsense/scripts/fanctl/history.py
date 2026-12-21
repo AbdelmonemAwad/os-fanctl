@@ -39,7 +39,7 @@
     The plugin already knows, every cycle, what every temperature reads, what
     every fan is turning at, and what duty it asked for. It throws all of it
     away. This file is what stops that, and the reason it is worth a file is
-    one measurement the owner of the reference appliance had to take by hand:
+    one measurement that had to be taken by hand on the reference appliance:
     with the fan at 20% the CPU sat at 81 C and the fan turned 1332 rpm; at
     100% it turned 5844 rpm and the CPU sat at 75-80 C, while the chipset went
     UP two degrees. A 4.4x increase in fan speed for about six degrees. That is

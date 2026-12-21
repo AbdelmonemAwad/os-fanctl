@@ -4,7 +4,7 @@
 
 **Not in a public issue, please.** Report it privately through GitHub -
 [**Report a vulnerability**](https://github.com/AbdelmonemAwad/os-fanctl/security/advisories/new),
-on the Security tab - where only you and the owner see it, and the fix can be prepared before anything is
+on the Security tab - where it stays between you and the project, and the fix can be prepared before anything is
 public. Without a GitHub account, write to **security@npuforge.org**. Either way, include:
 
 - what is affected - the fan control service, its page and its configd actions, the readers of the sensors;

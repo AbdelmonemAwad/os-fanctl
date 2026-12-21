@@ -234,7 +234,7 @@ Pointing a value register at AUXTIN1 to see what is on it means WRITING a
 source-selection register on the chip that is at this moment the only thing
 controlling the fan cooling this machine. This plugin does not make that write
 and `temp` has no argument that could ask for it. So whether the input near the
-power supply - whose fan the owner also replaced, and for which no sensor
+power supply - whose fan was also replaced, and for which no sensor
 exists anywhere else in this machine - has a thermistor on it stays an open
 question, honestly, rather than being answered with a number.
 

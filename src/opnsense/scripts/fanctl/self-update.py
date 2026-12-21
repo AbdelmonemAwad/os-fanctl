@@ -16,15 +16,15 @@
     self-update.py          take the latest release if it is ahead of what is installed
     self-update.py check    say what it would do, and change nothing
 
-WHAT IT FOLLOWS. The repository's latest release - not main. A release is a tag its owner chose
-to publish, so a change merged on main reaches an installed firewall when it is released, not
+WHAT IT FOLLOWS. The repository's latest release - not main. A release is a tag chosen to be
+published, so a change merged on main reaches an installed firewall when it is released, not
 before. With no release published this does nothing.
 
-SIGNED RELEASES (since 2026-11-07). A release is installed only as its owner signed it. Three files
+SIGNED RELEASES (since 2026-11-07). A release is installed only as signed. Three files
 are published with each release on GitHub: os-fanctl-<tag>.tar.gz, the tag's tree made by `git
 archive`; release.json, the manifest, naming the tag, its commit and its date and the archive's
 SHA-256 and size; and release.json.sig, the manifest's Ed25519 signature, made with the project's
-release key by its owner's private signing repository - never by this repository's own CI. The
+release key by the project's private signing repository - never by this repository's own CI. The
 public keys are installed beside this script, in release-keys/. This reads the latest release's
 manifest - GitHub's download of the latest release's file, not its API, so not the API's hourly
 allowance either - and takes the release only when its signature verifies with one of those keys;

@@ -592,9 +592,9 @@ def takeover_of(entry, expected_duty_raw=None):
     other half of the safety back. Pass it and a hold that is not yours is
     caught and named; pass nothing and a hold is reported as a hold whose owner
     is unknown, which is what may_drive then refuses on. The reference case is
-    real: the owner was holding channel 1 at 100% by hand while the record said
+    real: channel 1 was being held at 100% by hand while the record said
     SmartFan IV at raw 50 (V, `fanctl-io status`, 2026-09-22), and a daemon that
-    believed that hold was its own could lower the fan under him.
+    believed that hold was its own could lower the fan out from under it.
     """
     if not entry.get('saved_original'):
         return {'state': 'free', 'detail': ('the helper holds no record of ever having '
