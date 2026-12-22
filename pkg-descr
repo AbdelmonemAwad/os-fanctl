@@ -47,6 +47,11 @@ and what is wanted in it is a measurement rather than a datasheet.
 Plugin Changelog
 ================
 
+1.1.12
+
+* The XG 330 rev 2 entry's notes on how its fan was measured and
+  replaced read as plain records; fan control works as before
+
 1.1.11
 
 * State files: the directory is synced after each rename, and
