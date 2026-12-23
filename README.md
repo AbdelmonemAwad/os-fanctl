@@ -263,8 +263,13 @@ block and a monitoring window at 0 does not; the permission line refuses until a
 entry is accepted on the settings page; CPUFAN has no floor, so only Manual at 100% is offered;
 and the sensors followed as shipped are the processor, the board left out at once where it is
 not read. Still to be done on the machine itself: the floor test, a reading of the chip at boot
-through superio(4) on board 208, and the coprocessor's temperature, which on that board waits on
-its management link ([os-xgs-npu#1172](https://github.com/AbdelmonemAwad/os-xgs-npu/issues/1172)).
+through superio(4) on board 208, and the coprocessor's temperature. On that board it comes over the
+coprocessor's management link, which on an owner's XGS 116 r1 answered at least once and was lost
+again after later restarts
+([os-xgs-npu#1178](https://github.com/AbdelmonemAwad/os-xgs-npu/issues/1178)); the coprocessor of an
+XGS 116 r1 answered on 2026-11-30, by a path its report does not record
+([os-xgs-npu#1237](https://github.com/AbdelmonemAwad/os-xgs-npu/issues/1237)). The entry leaves that
+temperature out until it has been read on an XGS 116.
 
 ## Where the details are
 
