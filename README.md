@@ -49,7 +49,10 @@ says what it has not measured rather than filling the gap with a number.
 
 Tested on OPNsense 26.7.4_1 / FreeBSD 15.1-RELEASE-p3, on one machine: an ex-Sophos XG 330 rev 2
 with a Nuvoton NCT6779D. Everything below marked **measured here** was measured on that machine.
-Everything else comes from primary sources and is marked where it matters. On 2026-10-31 it runs on OPNsense 26.7.8_1 on the first XGS 3300.
+Everything else comes from primary sources and is marked where it matters. On 2026-10-31 it ran on
+OPNsense 26.7.8_1 on the first XGS 3300. Its latest release, 1.1.12 (2026-12-22), was tried on the
+second XGS 3300 before it was released, and 1.1.11 on the XGS 136 and the second XGS 3300
+(2026-12-06), as their notes say.
 
 <p align="center"><b>Contents:</b> <a href="#what-it-does">What it does</a> &middot; <a href="#what-it-refuses-to-do-and-why-that-is-the-point">What it refuses to do, and why that is the point</a> &middot; <a href="#the-safety-contract">The safety contract</a> &middot; <a href="#the-board-curves-return-to-the-standard-curve">The board curve's return to the standard curve</a> &middot; <a href="#two-things-worth-knowing-about-this-class-of-hardware">Two things worth knowing about this class of hardware</a> &middot; <a href="#installing-it">Installing it</a> &middot; <a href="#putting-it-on-an-appliance-it-has-never-seen">Putting it on an appliance it has never seen</a> &middot; <a href="#where-the-details-are">Where the details are</a> &middot; <a href="#in-the-xgs-image">In the XGS image</a> &middot; <a href="#in-arabic">In Arabic</a> &middot; <a href="#updates">Updates</a> &middot; <a href="#licence">Licence</a></p>
 
@@ -67,10 +70,10 @@ Everything else comes from primary sources and is marked where it matters. On 20
   (the coprocessor die, which no kernel driver reports) and the inlet air, and both fans as
   tachometers - through the small tool [os-xgs-npu](https://github.com/AbdelmonemAwad/os-xgs-npu)
   installs, which reaches the CPLD over the host's SMBus; watched, not driven, because that
-  board's fan curve has no register the host can write. ~~That was the end of it~~ It has a
-  choice, though (since 1.1.6, 2026-10-30): the CPLD drives both fans on the CPU's temperature -
-  measured on an XGS 3300, 6,900-7,200 rpm at rest and 13,200-13,500 held for two minutes under
-  full load on every host core - and it has a second, lower curve, which the vendor's own startup
+  board's fan curve has no register the host can write. It has a choice, though (since 1.1.6,
+  2026-10-30): the CPLD drives both fans on the CPU's temperature - measured on an XGS 3300,
+  6,900-7,200 rpm at rest and 13,200-13,500 held for two minutes under full load on every host
+  core - and it has a second, lower curve, which the vendor's own startup
   script in its GPL sources selects on the XGS 2100 and 2300 through the coprocessor's GPIO 48.
   **Board fan curve** on the Settings tab selects it on any board built on AMDA0202 - the XGS
   2100, 2300, 3100 and 3300 - while the plugin is enabled: 4,800-5,400 rpm at rest on the 3300,
@@ -292,12 +295,14 @@ from that side every day, so moving or renaming one of them is caught there; kee
 Every string the page and the dashboard widget show is listed in
 `src/opnsense/scripts/fanctl/i18n/ui/source.json`, and its Arabic is in the one Arabic catalogue of
 the whole GUI, [opnsense-arabic](https://github.com/AbdelmonemAwad/opnsense-arabic)'s `ar_SA.po`,
-since 2026-10-22. ~~They are in `src/opnsense/scripts/fanctl/i18n/ui/ar_SA.json` and merged into
-each installed GUI language's catalogue by the installer, at every boot (`64-fanctl-i18n`) and by a
-pkg trigger~~ - that table, its merge, the boot hook and the trigger are gone, and an install removes
-what an earlier one left. A string added to the page needs its Arabic in opnsense-arabic first:
-`tools/check-strings.py`, run by the checks, reads that catalogue and fails when the page or the
-widget gains a string that is not in `source.json` or has no Arabic there.
+since 2026-10-22. The plugin's own table of them, `src/opnsense/scripts/fanctl/i18n/ui/ar_SA.json`,
+its merge into each installed GUI language's catalogue, its boot hook (`64-fanctl-i18n`) and its pkg
+trigger are gone, and an install removes what an earlier one left. A string added to the page goes
+into `source.json` and its Arabic into opnsense-arabic: `tools/check-strings.py`, run by the checks,
+reads that catalogue and fails when the page or the widget gains a string that is not in
+`source.json`, or, on a pull request from a branch of this repository, one with no Arabic there. On a
+contributor's pull request from a fork, and on main, a string without Arabic is a warning, and
+opnsense-arabic's "Strings waiting for Arabic" lists it until its Arabic is there.
 
 ## Updates
 
