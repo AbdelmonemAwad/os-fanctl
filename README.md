@@ -234,7 +234,9 @@ the only numbers in this plugin that came from hardware rather than from a keybo
 The page is at **System → Fan Control** - **XGS → Fan Control** when os-xgs-npu is installed.
 The dashboard panel is under **Add widget → Fan
 Control**. Nothing is controlling a fan when the installer finishes, and nothing will until you
-say so on that page. Once you have, it comes back at every boot: OPNsense starts it from its own
+say so on that page. Installed again over settings that have it switched on, as a removal keeps
+them, it still takes no fan by itself: the installer says that it starts at the next boot, and how
+to start it before. Once you have, it comes back at every boot: OPNsense starts it from its own
 boot sequence (`plugins_configure('bootup')`), which is where a plugin's daemons are started - the
 first version left a switch in `/usr/local/etc/rc.conf.d` that nothing on an OPNsense boot reads,
 measured on two appliances, and a fan controller that is not running after a reboot is the one
