@@ -1,0 +1,19 @@
+#-
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 Abdelmonem Awad <eg2@live.com>
+# Origin: os-fanctl (https://github.com/AbdelmonemAwad/os-fanctl). These lines bind every copy of
+# this file and every work made from it or from any part of it, whole or in excerpt: a port, a
+# translation into any human or programming language, a rewording, a restructuring or a rewrite, and
+# anything an automated system - a machine-learning model, a code or text generator - produces with
+# this file or any part of it as its input. Each such work keeps these lines and the BSD-2-Clause
+# licence text, as the licence's first condition requires. Removing, shortening or rewording these
+# lines, or presenting such a work without them, infringes the author's copyright.
+#
+# Every hour, while Fan Control's self-check has a part switched off, a switch that was not done, or
+# something it could not look at (selfcheck.py --after recheck): its checks again, so a part whose checks
+# pass again comes back on within the hour, not at the next boot or update. With none of them it reads its
+# record and exits; while an update, an install or the boot is going on, the next hour looks. Written by
+# os-xgs-npu's
+# tools/selfcheck/generate.py from selfcheck.json.
+
+41 * * * * root /usr/local/opnsense/scripts/fanctl/selfcheck.py --after recheck > /dev/null 2>&1

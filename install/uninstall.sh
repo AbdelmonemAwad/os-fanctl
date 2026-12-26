@@ -32,6 +32,19 @@ if [ -x /usr/local/opnsense/scripts/fanctl/fanctl.py ]; then
              "and on to return them to firmware control"
 fi
 
+# selfcheck: begin - written by os-xgs-npu's tools/selfcheck/generate.py from selfcheck.json
+# The self-check (selfcheck.py): a run still going stopped, and its hooks, its hourly look and its line in
+# OPNsense's status removed by their own names. The bracket keeps the pattern from matching a shell that
+# carries this text.
+/bin/pkill -f '/usr/local/opnsense/scripts/[f]anctl/selfcheck' 2> /dev/null || true
+rm -f /usr/local/etc/rc.syshook.d/start/50-fanctl-selfcheck \
+    /usr/local/etc/rc.syshook.d/update/50-fanctl-selfcheck \
+    /usr/local/etc/cron.d/fanctl-selfcheck \
+    /usr/local/opnsense/mvc/app/library/OPNsense/System/Status/FanCtlSelfCheckStatus.php
+# selfcheck: end
+# its record too, so that a later install looks for itself and holds nothing off from before
+rm -rf /var/db/os-fanctl
+
 # The plugin hook first, before anything it calls: OPNsense loads every file in plugins.inc.d
 # and calls its hooks at boot, and one left behind without the plugin's classes is a fatal error
 # that stops rc.bootup before the network - which is what os-frontpanel's did on an XGS 136. The
