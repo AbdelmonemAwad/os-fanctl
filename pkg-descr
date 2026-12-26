@@ -49,9 +49,17 @@ Plugin Changelog
 
 1.1.13
 
-* XGS 116: the coprocessor's link cited by the issues that hold it
-* Self-check at boot and after updates, and a safe mode for fan control
-* The installers say when fan control starts by itself
+* A self-check at boot, after every update of OPNsense or of the plugin,
+  and every hour while something is off. Where the helper that writes to
+  the fan chip answers otherwise, or the kernel's device for it is away,
+  fan control alone is switched off, the log and OPNsense's status say
+  why, and the first look that passes switches it on again. Every fan it
+  drove is handed back to the hardware, and reading goes on
+* A fan that could not be handed back is tried again every half minute
+* The installers say when fan control starts by itself: with it on in
+  the settings kept from before, it starts at the next boot (#81)
+* What the self-check cannot look at for a while, as in the middle of an
+  update, switches nothing off; after three hours of that it has failed
 
 1.1.12
 
