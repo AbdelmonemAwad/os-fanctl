@@ -177,3 +177,12 @@ if [ -f /var/db/fanctl/incident.json ]; then
 	echo "         still be held at a duty this plugin wrote. Power the appliance off and"
 	echo "         on; a warm reboot does not necessarily clear a fan register."
 fi
+
+# selfcheck: begin - written by os-xgs-npu's tools/selfcheck/generate.py from selfcheck.json
+# The self-check (selfcheck.py), as after every install or update of the plugin. pkg is still in its
+# transaction here, so it is started detached and waits (--wait) until pkg and OPNsense's firmware run have
+# ended. install/install.sh runs the same.
+if [ -x /usr/local/opnsense/scripts/fanctl/selfcheck.py ]; then
+	/usr/sbin/daemon -f /usr/local/opnsense/scripts/fanctl/selfcheck.py --after install --wait > /dev/null 2>&1 || true
+fi
+# selfcheck: end

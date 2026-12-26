@@ -24,3 +24,12 @@ tools/ export-ignore
 # contract.json says what the plugin relies on in OPNsense, for os-xgs-npu's plugin-contract check;
 # nothing on an appliance reads it.
 /contract.json export-ignore
+
+# selfcheck: begin - written by os-xgs-npu's tools/selfcheck/generate.py from selfcheck.json
+# The self-check's settings, its tests and their fixtures: read from a checkout and in CI, never on an
+# appliance, so left out of the archive a release and an image are made from.
+/selfcheck.json export-ignore
+tools/test-selfcheck-core.py export-ignore
+tools/test-selfcheck.py export-ignore
+tools/fixtures/selfcheck-* export-ignore
+# selfcheck: end

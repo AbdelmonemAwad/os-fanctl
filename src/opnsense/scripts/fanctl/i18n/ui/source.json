@@ -1,6 +1,7 @@
 [
  "Fan control",
  "No response from the fan control script.",
+ "Something %1$s relies on in OPNsense changed, found by its check at boot or after an update. Switching this off, or on again, is not done yet and is tried every hour: %2$s. The system log says why.",
  "There is no history of that name.",
  "That is not the name of a fan channel.",
  "A duty is a percentage between 0 and 100.",
@@ -266,5 +267,6 @@
  "hottest of %s memory modules",
  "last day %s",
  "last hour %s",
- "%s of this window was watched"
+ "%s of this window was watched",
+ "Something %1$s relies on in OPNsense changed, found by its check at boot or after an update. Switched off until a later check passes: %2$s. The rest of %1$s works."
 ]

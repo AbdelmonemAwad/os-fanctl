@@ -171,6 +171,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import curve as curves    # noqa: E402
 import history            # noqa: E402
+import safemode           # noqa: E402
 import sensors            # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -256,6 +257,11 @@ STATUS_MAX_AGE = 30.0
 HANDBACKS_ALLOWED = 3
 SETTLE_CYCLES = 5
 SETTLE_MIN = 60.0
+
+# Seconds between two tries at a hand-back that failed, while the self-check has fan
+# control switched off: nothing else would try again before a later check passes, and
+# a fan left there keeps the last duty written, whatever the temperature does.
+HANDBACK_AGAIN = 30.0
 
 # The hardware layer's exit codes that mean NOTHING WAS WRITTEN and no original
 # was recorded, so the channel they name must not afterwards be "handed back".
@@ -655,6 +661,22 @@ def read_pid(path):
 
 def daemon_pid():
     return read_pid(PID)
+
+
+def switched_off():
+    """Why the self-check (selfcheck.py) has fan control switched off, as a sentence, or '' where it is on.
+
+    Its record says so (safemode.py): something fan control relies on on this firewall - the port helper, the
+    kernel device it reaches the chip through - did not hold at boot, after an update of OPNsense or after an
+    install of this plugin. While it is off no fan is driven, as in Watch only, and a later check that passes
+    switches it back on: within the hour, at the next boot or after the next update. The sentence says no more
+    than that: where the helper is what failed, handing the fans back can fail too, and then the incident says so.
+    """
+    off = safemode.off('control')
+    if not off:
+        return ''
+    checks = ', '.join(str(check) for check in off.get('checks') or []) or 'a check'
+    return 'switched off by the self-check (%s failed): no fan is driven until a check passes' % checks
 
 
 class ChipLock(object):
@@ -1881,7 +1903,7 @@ def unmark_held(name):
     return channels
 
 
-def restore(hardware=None, quiet=False, take_lock=True):
+def restore(hardware=None, quiet=False, take_lock=True, again=False):
     """Hand every channel we ever touched back to the hardware. The last word.
 
     Deliberately forgiving about everything except giving up: it restores from
@@ -1890,6 +1912,10 @@ def restore(hardware=None, quiet=False, take_lock=True):
     genuinely cannot it leaves an incident file behind and says so loudly. It
     is never an error to call this when there is nothing to restore - that is
     the common case, and answering "there was nothing driven" is a good answer.
+
+    again: one more go at a hand-back that failed and was said then (see
+    HANDBACK_AGAIN). Each channel is tried once, so that the cycle it is made in
+    is not held up, and a failure is not written down and said once more.
     """
     hardware = hardware or Hardware()
     baseline = read_json(BASELINE) or {}
@@ -1913,15 +1939,16 @@ def restore(hardware=None, quiet=False, take_lock=True):
     without_record = not kept
 
     restored, failed = [], []
+    tries = 1 if again else 3
     for name in held:
-        for attempt in range(3):
+        for attempt in range(tries):
             try:
                 with (ChipLock() if take_lock else NoLock()):
                     hardware.release(name)
                 restored.append(name)
                 break
             except Exception as failure:
-                if attempt == 2:
+                if attempt == tries - 1:
                     failed.append({'channel': name, 'detail': str(failure)})
                 else:
                     time.sleep(0.2)
@@ -1932,11 +1959,19 @@ def restore(hardware=None, quiet=False, take_lock=True):
         # this plugin wrote, and the only certain way back to firmware control
         # from here is a power cycle - a warm reboot does not necessarily reset
         # a Super I/O fan register.
-        write_json(INCIDENT, {'at': time.time(), 'failed': failed, 'restored': restored})
+        #
+        # The channels that did go back come out of the record: with no saved
+        # original left, handing one of them back a second time would set it to
+        # the chip's own full output (see unmark_held()).
+        for name in restored:
+            unmark_held(name)
+        if not again:
+            write_json(INCIDENT, {'at': time.time(), 'failed': failed, 'restored': restored})
         message = ('fan control could NOT be handed back for %s. The fans may still be held at '
                    'the last duty this plugin wrote. Power the appliance off and on to return '
                    'them to firmware control.' % ', '.join(item['channel'] for item in failed))
-        log(message, syslog.LOG_CRIT)
+        if not again:
+            log(message, syslog.LOG_CRIT)
         return {'status': 'failed', 'restored': restored, 'failed': failed, 'detail': message}
 
     clear_held()
@@ -2204,8 +2239,11 @@ def daemon():
     # goes down before the write, so a kill between the two errs towards a record
     # of a write that did not happen rather than a write with no record.
     held_now = []
+    # The fans of an earlier go that could not be handed back: still named in held.json.
+    left = []
     handbacks = 0
     settle_until = 0.0
+    again_at = 0.0
 
     def shape_for(floor_pct):
         """The curve, around one floor. Built here and not once at start, because
@@ -2230,6 +2268,10 @@ def daemon():
                 measured = read_json(MEASURED) or {}
                 reading = sensors.read()
                 found = observe(hardware, entry)
+                # The self-check's record, read every cycle: fan control it
+                # switches off is off from the next cycle on, and back on the
+                # cycle after a check passes, with no restart.
+                off = switched_off()
                 channels = [name for name in wanted
                             if name in [item['name'] for item in found['channels']]]
 
@@ -2241,7 +2283,7 @@ def daemon():
                 # chip - which is what makes it safe to do before the plugin
                 # has earned the right to write anything.
                 capture_problem = ''
-                if options['mode'] != 'monitor' and channels and not driving \
+                if options['mode'] != 'monitor' and channels and not driving and not off \
                         and not baseline_covers(channels):
                     try:
                         # From the reading this cycle already took, so no second
@@ -2263,14 +2305,26 @@ def daemon():
                 # curve would be describing a setting rather than what is
                 # happening, and the reason is usually one the reader can fix:
                 # no channel chosen, or a chip that could not be read this cycle.
-                if options['mode'] == 'monitor' or not channels:
+                #
+                # And it is taken while the self-check has fan control switched
+                # off: what the writes rely on did not hold when it last looked,
+                # so nothing is written until it holds again - but for a fan that
+                # could not be handed back, here or in the branch below, which is
+                # tried again as long as this lasts.
+                if options['mode'] == 'monitor' or not channels or off:
                     if driving:
                         restore(hardware)
                         driving = []
                         held_now = []
                         for governor in governors.values():
                             governor.forget()
-                    if options['mode'] == 'monitor':
+                        again_at = time.monotonic() + HANDBACK_AGAIN
+                    elif off and time.monotonic() >= again_at and read_json(HELD):
+                        restore(hardware, again=True)
+                        again_at = time.monotonic() + HANDBACK_AGAIN
+                    if off:
+                        state = off
+                    elif options['mode'] == 'monitor':
                         state = 'watching only, as the mode says'
                     elif not wanted:
                         state = 'no fan is chosen to control, so nothing is driven'
@@ -2354,6 +2408,12 @@ def daemon():
                     # chip's own full-output setting to it. It is written one
                     # channel at a time below instead, each time just before that
                     # channel's own first write.
+                    #
+                    # A fan that could not be handed back is named there still, and
+                    # stays named: the first write to another fan writes the whole
+                    # list, and one whose duty is right already is not written to.
+                    left = (read_json(HELD) or {}).get('channels') or []
+                    held_now = list(left)
                     driving = list(channels)
                     log('taking control of %s' % ', '.join(channels))
 
@@ -2456,8 +2516,9 @@ def daemon():
                             # anything leaves that channel exactly as it was, so
                             # the record of a write must come back off it -
                             # otherwise the restore below hands back a channel
-                            # nobody wrote to. See NOTHING_WRITTEN.
-                            if refusal.code in NOTHING_WRITTEN and name not in written:
+                            # nobody wrote to. See NOTHING_WRITTEN. One that an
+                            # earlier go wrote to and could not hand back stays.
+                            if refusal.code in NOTHING_WRITTEN and name not in written and name not in left:
                                 held_now = unmark_held(name)
                                 if name in driving:
                                     driving.remove(name)
@@ -2804,6 +2865,9 @@ def hold(channel, duty, seconds, enforce_floor, watch_tach):
     if daemon_pid():
         raise Refused('the fan control service is running and owns the chip. Stop it before '
                       'setting a duty by hand.')
+    off = switched_off()
+    if off:
+        raise Refused('fan control is %s. Nothing was written.' % off)
 
     options = settings()
     table = load_table()

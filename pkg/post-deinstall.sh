@@ -24,10 +24,17 @@
 # What is left is what pkg cannot know about: the files this plugin wrote outside its own
 # package, the entry it made in config.xml, and the GUI's caches.
 
+# A self-check still waiting for pkg to end is stopped first: it would find its own files gone, and leave a
+# record that says so. The bracket keeps the pattern from matching a shell that carries this text.
+/bin/pkill -f '/usr/local/opnsense/scripts/[f]anctl/selfcheck' 2> /dev/null || true
+
 # The pidfiles and the chip lock, in case the controller had to be killed and daemon(8) never
 # got round to removing them. /etc/rc.d/cleanvar empties /var/run at every boot, which is
 # exactly why these are easy to forget: a firewall that is not rebooted keeps them for months.
 rm -rf /var/run/fanctl
+
+# The self-check's record, so that a later install looks for itself and holds nothing off from before.
+rm -rf /var/db/os-fanctl
 
 # Take the plugin back out of config.xml's system/firmware/plugins. Left in, it would be a
 # plugin OPNsense believes it is managing and cannot find, and that list is what a plugin

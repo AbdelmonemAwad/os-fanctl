@@ -212,6 +212,7 @@ import sys
 import time
 
 import probe
+import safemode
 
 try:
     import chip
@@ -624,6 +625,15 @@ def plan(channel, helper=None, seconds=None):
         from_pct = entry.get('duty_pct')
 
     refusals = []
+
+    # The self-check's safe mode (selfcheck.py, safemode.py): while it has fan control switched off,
+    # what a write relies on did not hold when it last looked, and this test writes a duty too.
+    off = safemode.off('control')
+    if off:
+        refusals.append(('switched-off',
+                         'fan control is switched off by the self-check (%s failed): nothing is '
+                         'written to the chip until a check passes.'
+                         % (', '.join(str(check) for check in off.get('checks') or []) or 'a check')))
 
     running = daemon_running()
     if running:

@@ -1,0 +1,31 @@
+{
+ "selfcheck": 1,
+ "plugin": "os-fanctl",
+ "scripts": "fanctl",
+ "tag": "fanctl",
+ "title": "Fan Control",
+ "location": "/ui/fanctl",
+ "status": "FanCtlSelfCheck",
+ "parts": {
+  "control": {
+   "name": "fan control",
+   "label": "Fan control",
+   "off": "No fan is driven: the daemon hands every fan it drove back to the hardware's own control and goes on reading, as in Watch only, and the Fans tab says why - and names a fan that could not be handed back, as at any other time. A duty held from the page, the floor test and the response test are refused.",
+   "looks": "The port helper, fanctl-io, still running on this system and answering as chip.py reads it, and the kernel's io(4) device it reaches the chip through - where a mode that drives the fans is chosen."
+  }
+ },
+ "contract": {},
+ "skip": [
+  "files:/usr/local/opnsense/mvc/app/views/layout_partials/base_form.volt"
+ ],
+ "own": [
+  "src/etc/rc.d/fanctl",
+  "src/etc/cron.d/fanctl",
+  "src/etc/inc/plugins.inc.d/fanctl.inc",
+  "src/opnsense/scripts/fanctl/fanctl.py",
+  "src/opnsense/scripts/fanctl/chip.py",
+  "src/opnsense/scripts/fanctl/history.py",
+  "src/opnsense/scripts/fanctl/fans.json"
+ ],
+ "models": ["OPNsense\\FanCtl\\FanCtl"]
+}

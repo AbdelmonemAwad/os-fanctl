@@ -242,3 +242,24 @@ jobs:
   # plugin-headers workflow, the same for every plugin.
   headers:
     uses: AbdelmonemAwad/os-xgs-npu/.github/workflows/plugin-headers.yml@main
+
+  # selfcheck: begin - written by os-xgs-npu's tools/selfcheck/generate.py from selfcheck.json
+  # The self-check at boot and after updates, and its safe mode (os-xgs-npu's docs/selfcheck.md): the kit's
+  # common part held to this plugin's settings - its hooks, its hourly look, its configd action, its line in
+  # OPNsense's status, the installers - with stand-ins; this plugin's own checks and what reads its safe mode.
+  selfcheck:
+    name: self-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: The self-check's common part, held to this plugin
+        run: python3 tools/test-selfcheck-core.py
+
+      - name: This plugin's own checks, and what its safe mode switches off
+        run: python3 tools/test-selfcheck.py
+
+  # The kit's files here are the kit's: what os-xgs-npu's tools/selfcheck/generate.py writes from selfcheck.json.
+  selfcheck-kit:
+    uses: AbdelmonemAwad/os-xgs-npu/.github/workflows/plugin-selfcheck.yml@main
+  # selfcheck: end
