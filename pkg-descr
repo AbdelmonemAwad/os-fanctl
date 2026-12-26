@@ -47,6 +47,12 @@ and what is wanted in it is a measurement rather than a datasheet.
 Plugin Changelog
 ================
 
+1.1.13
+
+* XGS 116: the coprocessor's link cited by the issues that hold it
+* Self-check at boot and after updates, and a safe mode for fan control
+* The installers say when fan control starts by itself
+
 1.1.12
 
 * The XG 330 rev 2 entry's notes on how its fan was measured and
