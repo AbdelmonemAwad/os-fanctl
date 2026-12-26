@@ -159,7 +159,6 @@ if [ "${MENUPLACE}" = xgs ]; then
 else
 	echo "Fan Control installed: the page is at System > Fan Control"
 fi
-echo "nothing is controlling a fan yet, and nothing will until it is turned on there"
 
 # An upgrade leaves a running controller running the code it started with, which is
 # deliberate - see pre-deinstall.sh - and means the machine is being controlled by code that
@@ -167,6 +166,15 @@ echo "nothing is controlling a fan yet, and nothing will until it is turned on t
 if [ -x /usr/local/etc/rc.d/fanctl ] && /usr/local/etc/rc.d/fanctl status > /dev/null 2>&1; then
 	echo "the controller is still running the code from before this upgrade;"
 	echo "restart it when convenient with:  configctl fanctl restart"
+# Not running, and switched on in this machine's settings, which a removal keeps: OPNsense starts
+# it at the next boot. It is not started here - when the fans are taken is the owner's to choose -
+# and the owner is told, because "nothing will until it is turned on" would be true only until then.
+elif /usr/local/opnsense/scripts/fanctl/fanctl.py enabled 2> /dev/null | grep -q '"enabled": true'; then
+	echo "fan control is switched on in the settings and is not running: it starts at the next boot"
+	echo "start it now from the page, or with:  configctl fanctl start"
+	echo "to leave the fans as they are, switch it off on that page"
+else
+	echo "nothing is controlling a fan yet, and nothing will until it is turned on there"
 fi
 
 # The one thing in this plugin that a human has to act on, said at the one moment somebody

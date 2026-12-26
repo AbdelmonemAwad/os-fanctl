@@ -3461,6 +3461,10 @@ def main(argv):
             _print(probe())
         elif verb == 'status':
             _print(status())
+        elif verb == 'enabled':
+            # One question for the installers, answered from the settings alone: status reads
+            # the chip and asks the drives.
+            _print({'status': 'ok', 'enabled': settings()['enabled']})
         elif verb == 'board-curve':
             tidy_temporaries()
             result = board_curve()

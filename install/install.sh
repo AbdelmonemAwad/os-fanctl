@@ -224,7 +224,6 @@ else
     echo "Fan Control installed: System > Fan Control"
 fi
 echo "the widget is at Lobby > Dashboard, under Add widget > Fan Control"
-echo "nothing is controlling a fan yet, and nothing will until you say so on that page"
 
 # An update leaves a running controller running the code it started with - python has
 # already read the old files into memory - and this script will not restart it uninvited.
@@ -247,6 +246,15 @@ sys.exit(0 if d.get("mode") == "monitor" and not any(f.get("driven") for f in d.
         echo "the controller is still running the code that was installed before this one;"
         echo "restart it from the page, or with:  configctl fanctl restart"
     fi
+# Not running, and switched on in this machine's settings, which a removal keeps: OPNsense starts
+# it at the next boot. It is not started here - when the fans are taken is the owner's to choose -
+# and the owner is told, because "nothing will until you say so" would be true only until then.
+elif /usr/local/opnsense/scripts/fanctl/fanctl.py enabled 2> /dev/null | grep -q '"enabled": true'; then
+    echo "fan control is switched on in the settings and is not running: it starts at the next boot"
+    echo "start it now from the page, or with:  configctl fanctl start"
+    echo "to leave the fans as they are, switch it off on that page"
+else
+    echo "nothing is controlling a fan yet, and nothing will until you say so on that page"
 fi
 
 # And the one thing worth shouting about, if it is true.
