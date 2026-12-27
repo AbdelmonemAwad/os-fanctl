@@ -47,6 +47,20 @@ and what is wanted in it is a measurement rather than a datasheet.
 Plugin Changelog
 ================
 
+1.1.14
+
+* On an XGS appliance the fan-control service no longer stops while the
+  coprocessor is away: one of its questions about temperatures stood in
+  the kernel for longer than a minute, its watchdog ended it, and it
+  stayed stopped until the appliance was restarted (#84)
+* One look at the temperatures takes 20 seconds at most, all of them
+  together, and the processor's own come in whatever the coprocessor
+  does
+* A service its own watchdog ended is started again after 5, 10 and 20
+  minutes, and stays stopped after the third, with a line in the log.
+  After no other stop: not one that was asked for, not with fan control
+  turned off, not where the fans could not be handed back
+
 1.1.13
 
 * A self-check at boot, after every update of OPNsense or of the plugin,
