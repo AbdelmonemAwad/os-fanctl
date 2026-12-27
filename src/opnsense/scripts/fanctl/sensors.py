@@ -138,7 +138,9 @@ import errno
 import json
 import os
 import re
+import signal
 import subprocess
+import tempfile
 import time
 
 # --------------------------------------------------------------------------
@@ -576,6 +578,35 @@ def _is_candidate(name):
 # --------------------------------------------------------------------------
 # Running things
 
+# How long a command that ran out of its time is waited for once it has been killed. SIGKILL ends a
+# process when it next comes back from the kernel and not before, and a question about the coprocessor of
+# an XGS appliance can stand in the kernel for as long as its driver takes: the control loop stood there
+# for a minute on 2026-12-26 with the coprocessor away, and the watchdog ended the service (#84).
+# subprocess.run() waits for the process it killed without a limit, so a timeout given to it is not one.
+KILLED_SECONDS = 1.0
+
+# The commands that were killed and have not ended, [(args, the process)]. One of these is not started a
+# second time beside itself: what it would wait for is what the first one waits for.
+_stuck = []
+
+# When the reading under way has to be over, in time.monotonic()'s seconds; None where nobody said
+# (read()'s `within`).
+_until = None
+
+
+def _end(child):
+    """Kill a command with everything it started, and wait KILLED_SECONDS for it. True once it is gone."""
+    try:
+        os.killpg(child.pid, signal.SIGKILL)
+    except OSError:
+        pass
+    try:
+        child.wait(KILLED_SECONDS)
+    except subprocess.TimeoutExpired:
+        return False
+    return True
+
+
 def _run(args, timeout=10):
     """Run a command and return whatever it managed to print on stdout.
 
@@ -591,12 +622,33 @@ def _run(args, timeout=10):
     does, correctly, for commands that ask one thing - would let one absent
     sensor take every present one with it, and a fan controller with no
     temperatures fails safe and does nothing at all.
+
+    `timeout` holds whatever the command is waiting for, KILLED_SECONDS after it
+    at the latest, and no command goes past the end of the reading it is part of
+    (_until).
     """
-    try:
-        done = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
-        return done.stdout or ''
-    except (OSError, subprocess.SubprocessError):
+    args = list(args)
+    _stuck[:] = [(was, child) for was, child in _stuck if child.poll() is None]
+    if any(was == args for was, _child in _stuck):
         return ''
+    if _until is not None:
+        timeout = min(timeout, _until - time.monotonic())
+        if timeout <= 0:
+            return ''
+    try:
+        child = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                 start_new_session=True)
+    except OSError:
+        return ''
+    try:
+        return child.communicate(timeout=timeout)[0] or ''
+    except subprocess.TimeoutExpired:
+        if not _end(child):
+            _stuck.append((args, child))
+        return ''
+    finally:
+        child.stdout.close()
+        child.stderr.close()
 
 
 def _sysctl_formats():
@@ -647,20 +699,30 @@ def _sysctl_formats():
 _DECLARED_UNITS = {'IK': 'dK', 'IK3': 'mK'}
 
 
+# The nodes of the driver that talks to an XGS appliance's coprocessor (os-xgs-npu).
+_COPROCESSOR = re.compile(r'^dev\.(?:octep|npuep)\.')
+
+
 def _sysctl_values(names):
-    """{name: raw string} for the names given, in one call.
+    """{name: raw string} for the names given, in one call - and the coprocessor's in one of their own.
 
     One process launch for the lot. One per sensor would be eight launches
-    every ten seconds for an answer the kernel hands over in one.
+    every ten seconds for an answer the kernel hands over in one. The second
+    launch is there on an XGS appliance alone, so that a driver that does not
+    answer while its coprocessor is away takes no other temperature with it:
+    the processor's is the one the fans are driven by.
     """
     values = {}
-    if not names:
-        return values
-    for line in _run(['/sbin/sysctl', '-e'] + list(names)).splitlines():
-        name, _, value = line.partition('=')
-        name = name.strip()
-        if name:
-            values[name] = value.strip()
+    names = list(names)
+    for asked in ([name for name in names if not _COPROCESSOR.match(name)],
+                  [name for name in names if _COPROCESSOR.match(name)]):
+        if not asked:
+            continue
+        for line in _run(['/sbin/sysctl', '-e'] + asked).splitlines():
+            name, _, value = line.partition('=')
+            name = name.strip()
+            if name:
+                values[name] = value.strip()
     return values
 
 
@@ -1570,7 +1632,49 @@ NPU_PROBE = ('for z in /sys/class/thermal/thermal_zone*; do echo zone $(cat $z/t
              'for l in 1 2 3 4 5 6 7 8 9 10 11 12; do '
              'echo phy $l $(xgs-phy-temperature -l $l 2>/dev/null | awk \'{print $3}\'); done')
 NPU_CACHE_SECONDS = 60
-_npu_cache = {'at': 0.0, 'entries': []}
+# How long the coprocessor is given for its answer. One asked while it restarts holds the connection
+# far longer: 108 s on the XGS 136, measured on 2026-12-27.
+NPU_PROBE_SECONDS = 25
+# How much of that a reading with a limit of its own waits (read()'s `within`, the control loop's). A
+# coprocessor that is there has answered by then: in 0.3 to 0.7 s on the same appliance.
+NPU_LOOP_SECONDS = 3.0
+NPU_ASK = '/sbin/ifconfig mvmgmt0 > /dev/null 2>&1 && exec /bin/sh "$0" ssh "$1"'
+# When it was asked last (time.monotonic(), None before the first time), the question that is out - its
+# process and the file its answer goes to - and what the last one brought.
+_npu = {'asked': None, 'child': None, 'answer': None, 'entries': []}
+
+
+def _npu_ask():
+    """Ask the coprocessor, without waiting for it. False where this machine has no link to one.
+
+    The answer goes to a file and not through a pipe, so that it can be left out from one reading to
+    the next, and nothing the link leaves running can hold the reader."""
+    if not os.access(NPU_LINK, os.X_OK):
+        return False
+    try:
+        answer = tempfile.TemporaryFile(mode='w+')
+        child = subprocess.Popen(['/bin/sh', '-c', NPU_ASK, NPU_LINK, NPU_PROBE],
+                                 stdin=subprocess.DEVNULL, stdout=answer,
+                                 stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        return False
+    _npu['child'], _npu['answer'] = child, answer
+    return True
+
+
+def _npu_done(entries):
+    """The question is over, with this for its answer."""
+    _npu['answer'].close()
+    _npu['child'] = _npu['answer'] = None
+    _npu['entries'] = entries
+    return list(entries)
+
+
+def let_go():
+    """End the question that is out, if one is: for a process that is about to stop reading."""
+    if _npu['child'] is not None:
+        _end(_npu['child'])
+        _npu_done([])
 
 
 def read_npu():
@@ -1581,21 +1685,44 @@ def read_npu():
     communication-processor dies - and, through the vendor's xgs-phy-temperature, the PHY
     behind every copper port. None of it is reachable from a FreeBSD driver; all of it is one
     ssh away once os-xgs-npu has given the management link its place (that project's
-    mgmt-link.sh). This asks over that link, caches for a minute because the twelve PHY
+    mgmt-link.sh). This asks over that link, once a minute because the twelve PHY
     readings are twelve MDIO transactions on the far side, and returns entries in the shape
     every other source here uses.
+
+    It is given NPU_PROBE_SECONDS, and has brought nothing after them. A reading that has a limit of
+    its own waits NPU_LOOP_SECONDS of them and goes on (#84): the question stays out beside it, the
+    last answer stands meanwhile, and what it brings is in the first reading after it came. One that
+    cannot be ended when its time is over is not asked again beside itself, but once it is gone.
 
     No link script, no link, a link that does not answer: an empty list, and nothing else in
     this file notices. Nothing here is written to the hardware.
     """
-    now = time.time()
-    if now - _npu_cache['at'] < NPU_CACHE_SECONDS:
-        return list(_npu_cache['entries'])
-    _npu_cache['at'] = now
-    _npu_cache['entries'] = []
-    if not os.access(NPU_LINK, os.X_OK) or not _run(['/sbin/ifconfig', 'mvmgmt0'], timeout=5):
-        return []
-    raw = _run(['/bin/sh', NPU_LINK, 'ssh', NPU_PROBE], timeout=25)
+    now = time.monotonic()
+    if _npu['child'] is None:
+        if _npu['asked'] is not None and now - _npu['asked'] < NPU_CACHE_SECONDS:
+            return list(_npu['entries'])
+        _npu['asked'] = now
+        if not _npu_ask():
+            _npu['entries'] = []
+            return []
+    child = _npu['child']
+    over = _npu['asked'] + NPU_PROBE_SECONDS
+    wait = over if _until is None else min(over, _until, _npu['asked'] + NPU_LOOP_SECONDS)
+    try:
+        child.wait(max(0.0, wait - now))
+    except subprocess.TimeoutExpired:
+        if time.monotonic() < over:
+            return list(_npu['entries'])
+        _npu['entries'] = []
+        return _npu_done([]) if _end(child) else []
+    if child.returncode < 0:
+        return _npu_done([])
+    _npu['answer'].seek(0)
+    return _npu_done(_npu_entries(_npu['answer'].read()))
+
+
+def _npu_entries(raw):
+    """The entries in what the probe printed (NPU_PROBE), in the shape every source here uses."""
     entries = []
     for line in raw.splitlines():
         parts = line.split()
@@ -1641,8 +1768,7 @@ def read_npu():
             'attached': attached,
             'named_by_driver': True,
         })
-    _npu_cache['entries'] = entries
-    return list(entries)
+    return entries
 
 
 def read_held():
@@ -1692,7 +1818,7 @@ def read_held():
 
 
 def read(catalogue=None, include_drives=False, include_superio=False,
-         tracker=None):
+         tracker=None, within=None):
     """Every temperature this machine reports, grouped, named and rated.
 
     Returns the document the status file carries verbatim:
@@ -1753,7 +1879,23 @@ def read(catalogue=None, include_drives=False, include_superio=False,
     taken at once or refused. Fifty-two reads at fifteen-second intervals
     alongside the running daemon, whose own `status` call comes round every
     ten, were refused as busy exactly zero times.
+
+    `within` is how many seconds the whole of it may take, KILLED_SECONDS more at
+    the most: what has not answered by then is left out, as what does not answer
+    is anyway. The control loop gives one, because a loop that waits for a sensor
+    is a loop that does not turn a fan up (#84); a page and a command of one
+    reading give none.
     """
+    global _until
+    _until = None if within is None else time.monotonic() + within
+    try:
+        return _reading(catalogue, include_drives, include_superio, tracker)
+    finally:
+        _until = None
+
+
+def _reading(catalogue, include_drives, include_superio, tracker):
+    """read(), once its limit is set."""
     entries = list(catalogue if catalogue is not None else discover())
 
     names = [entry['name'] for entry in entries]

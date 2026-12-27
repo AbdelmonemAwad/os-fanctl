@@ -51,6 +51,8 @@
         fanctl.py start             start the daemon (the rc script's path)
         fanctl.py stop              stop it, and make sure it let go
         fanctl.py restart           stop, then start
+        fanctl.py again             start it again after its watchdog ended it, when
+                                    that is due; cron asks
         fanctl.py daemon            the loop itself; started by `start`
         fanctl.py diagnostics       probe and status in one answer, for the page
         fanctl.py decide [GROUPS]   the sensors line of the contract for one sensors
@@ -212,6 +214,9 @@ MEASURED = os.path.join(STATE_DIR, 'measured.json')
 STATUS = os.path.join(STATE_DIR, 'status.json')
 HELD = os.path.join(STATE_DIR, 'held.json')
 INCIDENT = os.path.join(STATE_DIR, 'incident.json')
+# There while the service waits to be started again after its watchdog ended it: see start_again().
+WATCHED = os.path.join(RUN_DIR, 'watchdog.json')
+RC_SCRIPT = '/usr/local/etc/rc.d/fanctl'
 
 # Not a setting, on purpose. The watchdog is what fires when the loop stops
 # going round - deadlocked on the chip lock, stuck in a syscall, wedged in a
@@ -221,6 +226,19 @@ INCIDENT = os.path.join(STATE_DIR, 'incident.json')
 # interval cannot make it trigger on an ordinary slow cycle.
 WATCHDOG_MIN = 45.0
 WATCHDOG_CYCLES = 6
+
+# How long one cycle's temperatures may take, all of them together. What the loop waits for has to add
+# up to less than what the watchdog waits for the loop: on 2026-12-26 it did not. The coprocessor of an
+# XGS 136 was away, a command that asks about its link stood in the kernel until the driver had let go
+# of it, and the watchdog ended a service that had nothing wrong with it (#84). A machine that answers
+# takes well under a second.
+READ_SECONDS = 20.0
+
+# When a service its watchdog ended is started again: so many seconds after the stop, then after the
+# stop or the start that failed after that one, and once more. After the third it stays stopped. A
+# service that has gone round for AGAIN_FORGOTTEN seconds since begins the count anew.
+AGAIN_AFTER = (300.0, 600.0, 1200.0)
+AGAIN_FORGOTTEN = 3600.0
 
 # A tachometer below this is not a fan turning slowly, it is a fan that has
 # stopped or one whose tach has stopped being believable. Deliberately low: the
@@ -990,9 +1008,8 @@ def cpld_tach():
     if not os.access(tool, os.X_OK):
         return {}
     try:
-        done = subprocess.run([tool, 'json'], capture_output=True, text=True, timeout=10)
-        values = json.loads(done.stdout.strip().splitlines()[-1])
-    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        values = json.loads(sensors._run([tool, 'json'], timeout=10).strip().splitlines()[-1])
+    except (ValueError, IndexError):
         return {}
     found = {}
     for key, name in (('fan0_rpm', 'FAN0'), ('fan1_rpm', 'FAN1')):
@@ -1330,13 +1347,7 @@ def sysctl_tach():
     that it could not read the chip.
     """
     found = {}
-    try:
-        done = subprocess.run(['/sbin/sysctl', 'dev.ncthwm', 'dev.aibs'],
-                              capture_output=True, text=True, timeout=10)
-        lines = done.stdout.splitlines()
-    except (OSError, subprocess.SubprocessError):
-        return found
-    for line in lines:
+    for line in sensors._run(['/sbin/sysctl', 'dev.ncthwm', 'dev.aibs'], timeout=10).splitlines():
         match = _NCTHWM.match(line.replace('=', ': '))
         if match is None:
             continue
@@ -2059,6 +2070,10 @@ class Watchdog(object):
     relied on to unwind an exception through code it is already stuck in. The
     fans have been handed back by the time _exit is called, which is the whole
     of what has to be true.
+
+    A loop that stood still says nothing against the fans or the settings, so
+    this is the one stop the service is started again after: see start_again().
+    Not where the fans could not be handed back - that is for a person to see to.
     """
 
     def __init__(self, hardware, seconds):
@@ -2110,7 +2125,8 @@ class Watchdog(object):
             #     the release below would be refused as busy. This process is
             #     about to _exit, so no child of ours has anything left to do.
             _kill_our_children()
-            restore(self.hardware, take_lock=False)
+            if restore(self.hardware, take_lock=False)['status'] == 'ok':
+                remember_stop()
         finally:
             os._exit(70)
 
@@ -2143,6 +2159,74 @@ def _kill_our_children():
         except OSError:
             pass
     return killed
+
+
+def _this_boot():
+    """When this machine started, by its own clock: what tells this boot's record from an older one."""
+    return time.time() - time.monotonic()
+
+
+def remember_stop():
+    """The watchdog has ended the service: have it started again. See start_again()."""
+    record = read_json(WATCHED)
+    starts = record.get('starts', 0) if isinstance(record, dict) else 0
+    write_json(WATCHED, {'boot': _this_boot(), 'up': time.monotonic(), 'starts': starts})
+    if starts < len(AGAIN_AFTER):
+        log('the service is started again in %d minutes' % (AGAIN_AFTER[starts] // 60))
+
+
+def forget_stop():
+    try:
+        os.unlink(WATCHED)
+    except OSError:
+        pass
+
+
+def start_again():
+    """Start the service again some minutes after its watchdog ended it. cron asks while WATCHED is there.
+
+    The watchdog hands the fans back and ends the service, which is safe, and used to be the end of it:
+    the curve the owner chose was not followed from then on, until somebody noticed or the appliance was
+    restarted (#84). What held the loop up is over in minutes as a rule - the coprocessor of an XGS
+    appliance restarting takes two to five.
+
+    Not a loop: after AGAIN_AFTER's last start it stays stopped, and says so once. And only this one stop.
+    A fan that stalled, a read-back that disagreed, a machine above its panic point end the service for a
+    reason that has not gone away by itself, and leave no record here. Nor is it started against anybody's
+    word: a stop asked for removes the record (rc.d/fanctl), fan control turned off in the settings or a
+    hand-back that failed end the matter, and a record of the boot before counts for nothing - what runs
+    at boot is the boot switch's to say.
+    """
+    record = read_json(WATCHED)
+    if not isinstance(record, dict):
+        return {'status': 'ok', 'detail': 'the watchdog has not ended the service.'}
+    if daemon_pid():
+        return {'status': 'ok', 'detail': 'the fan control service is running.'}
+    starts = int(record.get('starts', 0))
+    waited = time.monotonic() - float(record.get('up', 0))
+    if abs(_this_boot() - float(record.get('boot', 0))) > 60 or read_json(INCIDENT) \
+            or not settings()['enabled']:
+        forget_stop()
+        return {'status': 'ok', 'detail': 'the service is not to be started again.'}
+    if starts >= len(AGAIN_AFTER):
+        forget_stop()
+        log('the fan control service was started again %d times after its watchdog ended it and did not '
+            'stay up, so it stays stopped; the board controls its fans itself' % starts, syslog.LOG_ERR)
+        return {'status': 'failed', 'detail': 'started again %d times; it stays stopped.' % starts}
+    if waited < AGAIN_AFTER[starts]:
+        return {'status': 'ok', 'detail': 'the service is started again in %.0f seconds.'
+                                          % (AGAIN_AFTER[starts] - waited)}
+    # Written before the start: a start that fails has been one, and the next one waits longer.
+    write_json(WATCHED, dict(record, up=time.monotonic(), starts=starts + 1))
+    log('starting the fan control service again, %d minutes after its watchdog ended it'
+        % (waited // 60))
+    try:
+        done = subprocess.run([RC_SCRIPT, 'onestart'], stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as failure:
+        return {'status': 'failed', 'detail': 'could not start: %s' % failure}
+    return {'status': 'ok' if done.returncode == 0 else 'failed',
+            'detail': (done.stdout + done.stderr).strip()}
 
 
 def _on_term(signum, _frame):
@@ -2244,6 +2328,7 @@ def daemon():
     handbacks = 0
     settle_until = 0.0
     again_at = 0.0
+    forget_at = time.monotonic() + AGAIN_FORGOTTEN
 
     def shape_for(floor_pct):
         """The curve, around one floor. Built here and not once at start, because
@@ -2260,13 +2345,16 @@ def daemon():
             while not _stopping:
                 watchdog.pet()
                 cycle_started = time.monotonic()
+                if cycle_started >= forget_at:
+                    forget_stop()
+                    forget_at = float('inf')
 
                 # Re-read rather than loaded once at start: the floors are the only
                 # numbers in this plugin that come from the hardware, and a status
                 # document that disagreed with the contract about them would be a page
                 # arguing with itself.
                 measured = read_json(MEASURED) or {}
-                reading = sensors.read()
+                reading = sensors.read(within=READ_SECONDS)
                 found = observe(hardware, entry)
                 # The self-check's record, read every cycle: fan control it
                 # switches off is off from the next cycle on, and back on the
@@ -2590,6 +2678,7 @@ def daemon():
         log('stopped; hardware fan control is back' if gave_back['status'] == 'ok'
             else 'stopped, and the fans could NOT be handed back',
             syslog.LOG_NOTICE if gave_back['status'] == 'ok' else syslog.LOG_CRIT)
+        sensors.let_go()
 
     return 0 if gave_back is not None and gave_back['status'] == 'ok' else 1
 
@@ -3311,6 +3400,7 @@ def stop():
     record that anything was ever driven - so a stop always ends with a restore
     whether or not the process appeared to go quietly.
     """
+    forget_stop()
     pid = daemon_pid()
     supervisor = read_pid(SUPERVISOR)
 
@@ -3486,6 +3576,10 @@ def main(argv):
             return 0 if result['status'] == 'ok' else 1
         elif verb == 'restart':
             result = restart()
+            _print(result)
+            return 0 if result['status'] == 'ok' else 1
+        elif verb == 'again':
+            result = start_again()
             _print(result)
             return 0 if result['status'] == 'ok' else 1
         elif verb in ('set', 'test'):

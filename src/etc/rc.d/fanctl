@@ -110,6 +110,7 @@ fanctl_script="/usr/local/opnsense/scripts/fanctl/fanctl.py"
 fanctl_rundir="/var/run/fanctl"
 fanctl_pid="${fanctl_rundir}/fanctl.pid"
 fanctl_super="${fanctl_rundir}/fanctl.supervisor.pid"
+fanctl_watched="${fanctl_rundir}/watchdog.json"
 fanctl_logdir="/var/log/fanctl"
 fanctl_log="${fanctl_logdir}/fanctl.log"
 
@@ -389,6 +390,10 @@ fanctl_start()
 fanctl_stop()
 {
 	local _pid _super _stray _report
+
+	# A service its watchdog ended is started again some minutes later while this file is
+	# there (fanctl.py again). A stop that was asked for is the last word on that.
+	rm -f "${fanctl_watched}"
 
 	_pid=$(fanctl_pidof "${fanctl_pid}")
 

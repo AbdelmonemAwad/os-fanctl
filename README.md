@@ -154,6 +154,10 @@ and package removal. Where a restore itself fails, the plugin says so in four pl
 tells you the only thing that helps: **power the appliance off and on — a warm reboot does not
 necessarily clear a fan register.**
 
+The watchdog's stop is the one the service comes back from by itself, 5 minutes later: it means that
+the loop stood still, not that a fan was at fault. After three such starts in a row it stays stopped
+and the log says so.
+
 ## The board curve's return to the standard curve
 
 On a board that drives its fans itself - the AMDA0202 board of the XGS 2100, 2300, 3100 and 3300 -
