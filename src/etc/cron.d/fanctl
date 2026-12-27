@@ -35,3 +35,7 @@
 # The board fan curve of a board that keeps its own (fanctl.py board-curve): set again within a minute
 # when the coprocessor restarts and lets go of it; with nothing to do it asks nothing of the coprocessor.
 *	*	*	*	*	root	/usr/local/opnsense/scripts/fanctl/fanctl.py board-curve > /dev/null 2>&1
+
+# The fan-control service, started again some minutes after its own watchdog ended it (fanctl.py again).
+# The file is there from that stop until the service has run for an hour; without it this line starts nothing.
+*	*	*	*	*	root	/bin/test -f /var/run/fanctl/watchdog.json && /usr/local/opnsense/scripts/fanctl/fanctl.py again > /dev/null 2>&1

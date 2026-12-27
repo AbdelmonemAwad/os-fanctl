@@ -96,6 +96,13 @@ jobs:
       - name: The state files' temporaries
         run: python3 tools/test-state-files.py
 
+      # A coprocessor that is away holds the control loop no longer than its limits, which add up to
+      # less than the watchdog's; and a service the watchdog ended is started again after 5, 10 and 20
+      # minutes, not against a stop that was asked for or the settings (os-fanctl #84). Processes that
+      # sleep, a stand-in for one that cannot be killed and for the link's script.
+      - name: A coprocessor that is away does not stop the service, and it comes back
+        run: python3 tools/test-cycle-limits.py
+
       # install.sh and the package's post-install, run in a temporary root: neither starts the
       # controller, and each says what becomes of the fans by the settings this machine has.
       - name: the installers start nothing, and say when it starts by itself

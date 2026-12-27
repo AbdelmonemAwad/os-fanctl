@@ -140,12 +140,27 @@ not hardware):
 | the helper refuses | its own floor, its own read-back check, its own busy lock | the refusal is shown in the helper's words; nothing is retried behind it |
 | a driven fan stalls | the floor is wrong | `stopped turning at 75%, which is above its floor of 40%` → restore, exit 1 |
 | above the panic point | this plugin is not what is keeping the machine cool | `reached 90.0 C, above the panic point of 85 C` → restore, exit 1 |
-| the watchdog | the loop stopped going round at all | restore inside the `SIGALRM` handler, then `os._exit` |
+| the watchdog | the loop stopped going round at all | restore inside the `SIGALRM` handler, then `os._exit`; started again later, see below |
 | the rc `stop` | a daemon that was killed never ran its own path | `stop` always ends with a `restore`, running or not |
 | package removal | the rc script and the Python are packaged files | `pre-deinstall` stops and restores **before** the files go |
 
 None of these retries into a loop. A daemon that took the fans back every ten seconds to fail the
 same way would be a fan oscillating between two control laws all night.
+
+**The watchdog's stop is the one the service comes back from by itself.** It says that the loop stood
+still, not that a fan or a setting was wrong, and what held it is over in minutes as a rule: on
+2026-12-26 it was the coprocessor of an XGS 136 restarting, and the service then stayed stopped until
+the appliance was restarted ([#84](https://github.com/AbdelmonemAwad/os-fanctl/issues/84)). cron starts
+it again 5 minutes after the stop, then 10 and 20 minutes after the next ones, and after the third
+start it stays stopped with one error line; an hour of going round begins the count anew. Not after a
+stop that was asked for, not with fan control turned off, not where the fans could not be handed back,
+and not from one boot to the next.
+
+**And the loop no longer waits for a coprocessor that is away.** A cycle's temperatures may take 20
+seconds together, a command that cannot even be killed is left behind after one more, and the question
+over the coprocessor's link stays out beside the loop after 3 seconds, its last answer standing for a
+minute and a half at most. The driver's own nodes are asked in a call apart, so that the processor's
+temperature, the one the fans follow, comes in whatever the coprocessor does.
 
 `SIGALRM` restores inside the handler and then calls `os._exit`, skipping every `finally` on the
 way out. Deliberate: a process that has just proven it cannot finish a loop must not be trusted to
@@ -284,7 +299,9 @@ table says should have a fan turning on it.
 | `accept_unmeasured` | off | satisfies contract line 2 and nothing else |
 
 The watchdog length is **not** a setting: six intervals, floor 45 s. A watchdog whose length can be
-typed into a page is a watchdog somebody will one day set to an hour.
+typed into a page is a watchdog somebody will one day set to an hour. The readings of one cycle - the
+temperatures, the chip, and once a minute the chip's own inputs - add up to 43 s at the most
+(`tools/test-cycle-limits.py`).
 
 Every bound is enforced twice — in `FanCtl.xml` and again in `settings()` in `fanctl.py` — because
 the daemon reads `config.xml` with no model in front of it, and a file restored from a backup

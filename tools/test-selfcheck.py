@@ -174,8 +174,8 @@ with open(os.path.join(ROOT, 'src', 'etc', 'cron.d', 'fanctl'), encoding='utf-8'
     shipped = h.read()
 found = selfcheck.cron_programs(os.path.join(ROOT, 'src', 'etc', 'cron.d', 'fanctl'))
 ok(found == [('/usr/local/opnsense/scripts/fanctl/history.py', True),
-             ('/usr/local/opnsense/scripts/fanctl/fanctl.py', True)],
-   'the shipped cron.d file read: history.py and fanctl.py %s' % found)
+             ('/usr/local/opnsense/scripts/fanctl/fanctl.py', True), ('/bin/test', True)],
+   'the shipped cron.d file read: history.py, fanctl.py and the test before "again" %s' % found)
 program = os.path.join(WORK, 'sample.py')
 with open(program, 'w') as h:
     h.write('')
