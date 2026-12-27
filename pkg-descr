@@ -47,6 +47,11 @@ and what is wanted in it is a measurement rather than a datasheet.
 Plugin Changelog
 ================
 
+1.1.14
+
+* A coprocessor that is away no longer stops the fan-control service, and
+  one its watchdog ended comes back
+
 1.1.13
 
 * A self-check at boot, after every update of OPNsense or of the plugin,
