@@ -18,9 +18,9 @@ self-check of 2026-12-01 with what is that plugin's own taken out (docs/selfchec
                                      the same, run by the hooks: first wait until no update, install or boot
                                      is going on (WAIT_LIMIT at the most)
     selfcheck.py --after recheck     the same, run by cron every hour: only where a part is off, its switch was not
-                                     done, a check of a part that only warns fails, or something could not be
-                                     looked at or is in doubt, and only where nothing is going on - else the next
-                                     hour looks
+                                     done, a check of a part that only warns fails, something could not be looked
+                                     at or is in doubt, or there is no record that can be read, and only where
+                                     nothing is going on - else the next hour looks
     selfcheck.py --status            the last run's record, read only
 
 WHAT. selfcheck_data.json beside this file - generated from the plugin's selfcheck.json and contract.json -
@@ -48,8 +48,8 @@ or stops for want of time, memory, room or a library (shortage()), has no answer
 none of whose checks failed and one of which has no answer stays as it is, on or off. Where Python cannot read
 OPNsense's configuration at all (away()), or an update, an install or a boot began in the middle of the look, no
 check of it counts: every part stays as it was, nothing is switched. What was not looked at is a warning in the
-system log, once, and an error once it has lasted LONG; it is in the record under "unlooked", and the hourly look
-goes on until it can be looked at.
+system log, once and one line for all of it, and an error for each part once it has lasted LONG; it is in the record
+under "unlooked", and the hourly look goes on until it can be looked at.
 
 IN DOUBT. What fails while something is away may fail for that alone: a library of PHP's or of a program's, OPNsense's
 own files, a program or PHP ended in the middle of it. It has no answer for PATIENCE seconds. In doubt at every look for
@@ -68,10 +68,16 @@ no early look there.
 ANEW. The run that waits only waits: once nothing is going on and its turn has come, it starts this script again
 (--look) for the look itself, so that the look is made by the Python, the plugin's modules and the settings in
 place then, not by those a hook loaded in the middle of an update. What began while it queued for its turn is
-waited for too, its locks let go meanwhile.
+waited for too, its locks let go meanwhile. Where the plugin was removed meanwhile, or in the middle of the look,
+nothing is written, switched or said. Nor is it where this is all that is left of it: pkg takes away what the package it
+knows holds, and one from before the self-check, with a later release installed over it, leaves the self-check there, its
+hooks and its line in cron with it.
 
 ONE AT A TIME. The runs of the hooks and of cron take SHARED_LOCK - every plugin's self-check takes it by
-the same name, os-blocklists' too - so at a boot or an update they look one after another.
+the same name, os-blocklists' too - so at a boot or an update they look one after another. One that has waited
+SHARED_WAIT seconds for its turn looks all the same: the lock spares the box, and a look that hangs is not to keep the
+others from theirs. Where the lock's file cannot be made - a boot empties /var/run, and a full disk has no room for a
+new one - they take its folder in its place.
 
 SAFE MODE. A part with a failed check is switched off, and only that part: the plugin's switch() makes it
 take effect now, and its code reads the record (safemode.py, or its hook's <prefix>_selfcheck_off()) and
@@ -82,8 +88,10 @@ for the filter's reload, or pf refusing the rules - is an error line and stays i
 later look has done it. The record keeps the last run and, under "off", each part switched off: since when, by
 which checks, on which OPNsense; under "in_use", whether each part's feature is turned on. Where the record cannot
 be written - no room, a disk that only reads - and nothing is off any more, the old one is taken away, so that no
-part stays off by it. OPNsense's status (the
-bell) names the parts off, and in other words those whose switch is still due (the generated System/Status class).
+part stays off by it. Where something is to go off, or another part is still off, no part goes off or comes back on by
+that look, since the part's code reads the record of before: the log says what failed and that it is not switched off
+yet, and the hourly look tries again. OPNsense's status (the bell) names the parts off, and in other words those whose
+switch is still due (the generated System/Status class).
 Each failed check of a part in use is an error line in the system log under the plugin's program, which os-xgs-npu's
 problem reporter takes for a report of the plugin where it is installed and the owner chose it; a check of no
 part is a warning, a check marked error=True an error that switches nothing off.
@@ -129,6 +137,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, 'selfcheck_data.json')
 PROBE = os.path.join(HERE, 'selfcheck_probe.php')
 SCRIPT = os.path.join(HERE, 'selfcheck.py')     # the plugin's own, which imports this file
+# two files of the plugin's that every release of every plugin has had, those from before its self-check too
+OF_OLD = (os.path.join(HERE, 'self-update.py'),
+          os.path.join(HERE, '..', '..', 'service', 'conf', 'actions.d', 'actions_%s.conf' % os.path.basename(HERE)))
 CONFIG = '/conf/config.xml'
 CORE_VERSION = '/usr/local/opnsense/version/core'
 FIRMWARE_LOCK = '/tmp/pkg_upgrade.progress'     # held by OPNsense's firmware runs (scripts/firmware/launcher.sh)
@@ -192,6 +203,8 @@ if len(sys.argv) > 1:
         E.parse(h)
 """
 
+GOES_ON = ('off', 'due', 'failing', 'unlooked', 'doubts')       # what of the record the hourly look goes on for
+
 PLUGIN = None                   # the plugin's selfcheck module, set by main()
 CHECKS = []                     # (id, part, function, error): the plugin's own, by @check
 _data = None
@@ -247,13 +260,16 @@ def load(path, default):
 
 
 def save(path, value):
-    """Written whole or not at all: to a file beside it, then renamed over it."""
+    """Written whole or not at all: to a file beside it, on the disk before it is renamed over it - else a power cut
+    may leave the name with nothing in it."""
     os.makedirs(os.path.dirname(path), mode=0o750, exist_ok=True)
     temp = path + '.new'
     try:
         with open(temp, 'w', encoding='utf-8') as handle:
             json.dump(value, handle, sort_keys=True)
             handle.write('\n')
+            handle.flush()
+            os.fsync(handle.fileno())
         os.replace(temp, path)
     except OSError:
         with contextlib.suppress(OSError):
@@ -480,6 +496,26 @@ def off(part):
     """The record of a part switched off, or None where it is on."""
     found = record().get('off')
     return found.get(part) if isinstance(found, dict) and isinstance(found.get(part), dict) else None
+
+
+def settled():
+    """Whether the record says that there is nothing for the hourly look to do. One that is not there, or cannot be
+    read, says nothing."""
+    found = record()
+    return bool(found) and not any(found.get(key) for key in GOES_ON)
+
+
+def dropped():
+    """The record taken away: whether there is none now."""
+    with contextlib.suppress(OSError):
+        os.unlink(record_path())
+    return not os.path.exists(record_path())
+
+
+def removed():
+    """Whether the plugin is not there any more: its script gone while its look waited or looked, or its script left
+    and the plugin gone (OF_OLD)."""
+    return not os.path.exists(SCRIPT) or not any(os.path.exists(path) for path in OF_OLD)
 
 
 def named(items):
@@ -1324,37 +1360,65 @@ def said(was):
 
 
 def keep(written):
-    """The record written, True. Where it cannot be and nothing is off any more, the one before is taken away, so that
-    no part stays off, or is waited for, by a record of before: False. Else the error."""
+    """The record written: True. Where it cannot be, False, and the log says so. Where nothing is off any more the one
+    before is taken away, so that no part stays off, or is waited for, by it; so is one that says that all is well: the
+    hourly look, which finds none, looks again."""
     try:
         save(record_path(), written)
         return True
     except OSError as e:
-        if written['off'] or not any(record().get(key) for key in ('off', 'due')):
-            raise
-        os.unlink(record_path())
-        log(syslog.LOG_WARNING, 'the record could not be written (%s): the one before taken away, nothing is off' % e)
+        over = not written['off'] and any(record().get(key) for key in ('off', 'due'))
+        gone = (over or settled()) and dropped()
+        if over and gone:
+            log(syslog.LOG_WARNING, 'the record could not be written (%s): the one before taken away, nothing is off' % e)
+        else:
+            log(syslog.LOG_ERR, 'the record could not be written (%s): no part goes off or comes back on until it can '
+                                'be' % e)
         return False
 
 
-def unlooked_since(before, found, now):
+def unlooked_since(before, found, now, beside=()):
     """What the record keeps under "unlooked": {part, or '' for the whole look: since when, why}. Said here too: a
-    warning when it begins, an error once it has lasted LONG, a notice at each other look."""
-    before, out, names = before if isinstance(before, dict) else {}, {}, parts()
+    warning when it begins, an error once it has lasted LONG, a notice at each other look. beside: (id, why, whether the
+    look an hour ago had no answer either) of each check of no part without one: said with them, and not waited for."""
+    before, out = before if isinstance(before, dict) else {}, {}
+    began, lasted, goes_on = [], [], []
     for key, reason in found.items():
         was = before.get(key) if isinstance(before.get(key), dict) else {}
         since, told = was.get('since') or now, bool(was.get('told'))
-        what = '%s could not be looked at, nothing is changed' % names.get(key, key) if key else \
-            'nothing could be looked at, everything stays as it is'
         if not was:
-            log(syslog.LOG_WARNING, '%s: %s; the next hour looks again' % (what, reason))
+            began.append((key, reason))
         elif now - since >= LONG and not told:
             told = True
-            log(syslog.LOG_ERR, '%s, for %d hours now: %s' % (what, (now - since) // 3600, reason))
+            lasted.append((key, reason))
         else:
-            log(syslog.LOG_NOTICE, '%s, still: %s' % (what, reason))
+            goes_on.append((key, reason))
         out[key] = {'since': since, 'reason': reason, 'told': told}
+    say_unlooked(syslog.LOG_WARNING, '', began, [(cid, why) for cid, why, again in beside if not again])
+    # a line each: os-xgs-npu's reporter takes one cause from an error, and drops the line once that is over
+    for key, why in lasted:
+        say_unlooked(syslog.LOG_ERR, ', for %d hours now' % ((now - out[key]['since']) // 3600), [(key, why)], [])
+    say_unlooked(syslog.LOG_NOTICE, ', still', goes_on, [(cid, why) for cid, why, again in beside if again])
     return out
+
+
+def say_unlooked(level, how_long, some, of_none):
+    """One line for all that a look had no answer to in the same way, since what is away is mostly away for all of it:
+    some, (part, why) of each part, and of_none, (check, why) of each check of no part. A line of the log has its limit;
+    the record has every reason whole."""
+    if not some and not of_none:
+        return
+    names = [parts().get(key, key) for key, _why in some] + [cid for cid, _why in of_none]
+    if some and not some[0][0]:
+        what = 'nothing could be looked at, everything stays as it is'
+    else:
+        what = ', '.join(names) + ' could not be looked at' + (', nothing is changed' if some else '')
+    why = '; '.join([why for _key, why in some] + [
+        '%s: %s' % (cid, why) if len(names) > 1 else why for cid, why in of_none])
+    if len(why) > 1200:
+        why = why[:1200] + '...'
+    log(level, '%s%s: %s%s' % (what, how_long, why,
+                               '; the next hour looks again' if some and level == syslog.LOG_WARNING else ''))
 
 
 def put_off(after, why, now=None, again=False, unread=None):
@@ -1373,8 +1437,11 @@ def put_off(after, why, now=None, again=False, unread=None):
     else:
         unlooked.update(unlooked_since(unlooked, {'': why}, now))
     written['unlooked'] = unlooked
-    with contextlib.suppress(OSError):      # said in the log all the same
+    try:
         save(record_path(), written)
+    except OSError:             # said in the log all the same
+        if settled():
+            dropped()           # the hourly look, which finds none, looks again
     return dict(written, message='nothing looked at after %s: %s' % (after, why), again=again)
 
 
@@ -1401,6 +1468,8 @@ def selfcheck(after, now=None, packages=False):
     # one that failed while it only warned is still on: it is looked at twice before it goes off
     results = confirmed(look(), set(was_off) | {part for part in was_failing if part in only}, look)
     failed = [r for r in results if r['ok'] is False]
+    if removed():
+        return dict(previous, message='the plugin was removed in the middle of the look after %s' % after)
     if packages and (not failed or pkg_running() or held(BOOT_LOCK)):
         return dict(previous, message='%d checks after the packages of an update, %d failed; the whole look comes '
                                       'after the rest of it' % (len(results), len(failed)))
@@ -1441,8 +1510,12 @@ def selfcheck(after, now=None, packages=False):
     if little:
         results = failed
         unseen = {'': why}
+    # of no part: a warning at each look but the hourly ones, which say again what the one before said
+    before = previous.get('checks') if after == 'recheck' and isinstance(previous.get('checks'), list) else []
+    before = {r.get('id') for r in before if isinstance(r, dict) and r.get('ok') is None}
+    beside = [(r['id'], r['reason'], r['id'] in before) for r in results if not r['part'] and r['ok'] is None]
     unlooked = previous.get('unlooked') if packages else \
-        unlooked_since(previous.get('unlooked'), {p: w for p, w in unseen.items() if w}, now)
+        unlooked_since(previous.get('unlooked'), {p: w for p, w in unseen.items() if w}, now, beside)
     written = {'run': now, 'after': after, 'opnsense': opnsense, 'plugin': plugin_version(), 'kit': KIT,
                'checks': results, 'off': now_off, 'failing': failing, 'due': due, 'in_use': uses,
                'unlooked': unlooked if isinstance(unlooked, dict) else {},
@@ -1450,14 +1523,12 @@ def selfcheck(after, now=None, packages=False):
     # first the record, which the plugin's code reads; what failed, before the switches, which may take minutes; then
     # each change, and the record again without those done
     kept = keep(written)
+    # where it could not be written: the parts whose change is not in the record their code reads
+    stuck = [] if kept else [part for part in names if (part in now_off) != (off(part) is not None)]
     for r in results:
-        if r['ok']:
+        if r['ok'] is not False:        # one without an answer is said above
             continue
         part = r['part']
-        if r['ok'] is None:
-            if not part:
-                log(syslog.LOG_WARNING, '%s could not be looked at: %s' % (r['id'], r['reason']))
-            continue
         if not part:
             log(syslog.LOG_ERR if r.get('error') else syslog.LOG_WARNING, '%s failed: %s' % (r['id'], r['reason']))
             continue
@@ -1469,23 +1540,28 @@ def selfcheck(after, now=None, packages=False):
             level, words = syslog.LOG_ERR, used
         else:
             level, words = syslog.LOG_WARNING, unused
+        if part in stuck:
+            words = LATE
         log(level, '%s: %s failed: %s' % (words % names.get(part, part), r['id'], r['reason']))
-    first = dict(due)
+    first, undone = dict(due), []
     for part in names:
+        if part in stuck:
+            continue        # its code would find the record of before: the switch would change nothing
         # by a look by which little counts only what it switches off is done: the rest is the whole look's
         if part in entered if little else part in due or (part in now_off and residue(part)):
             if switch(part, part in now_off):
                 due.pop(part, None)
             else:
                 due.setdefault(part, now)
+                undone.append(part)
     if now_off or due:
         if due != first or not kept:
             try:
                 save(record_path(), written)
             except OSError as e:
                 # the record of before the switches stays, and the next hour does again what was done - or there is
-                # none, and no hourly look
-                if not kept:
+                # none, and the next hour's look does not know what is due
+                if undone and not record():
                     log(syslog.LOG_ERR, 'the record could not be written (%s): what is not done yet waits for the next '
                                         'boot or update' % e)
     elif kept and due != first:
@@ -1624,7 +1700,7 @@ def anew(after, packages=False):
     """The look, made by this script started anew: what it ended with. None where the script is not there any more:
     the plugin was removed while its look waited - or where it is the early one after an update's packages, which the
     whole look follows."""
-    if not os.path.exists(SCRIPT):
+    if removed():
         return None
     sys.stdout.flush()
     argv = [python(), SCRIPT, '--after', after, '--look']
@@ -1637,7 +1713,7 @@ def anew(after, packages=False):
     except OSError as e:
         put_off(after, 'the look could not be started: %s' % e)
         return 0
-    if ended_with not in (0, AGAIN):
+    if ended_with not in (0, AGAIN) and not removed():
         put_off(after, 'the look ' + ('was ended by signal %d' % -ended_with if ended_with < 0 else ended_so(ended_with)))
     return ended_with
 
@@ -1649,6 +1725,17 @@ def looked(after, packages=False):
     return AGAIN if found.get('again') else 0
 
 
+def shared_lock(stack):
+    """SHARED_LOCK, open until the look has ended, or its folder where the file cannot be made: a folder takes a lock as a
+    file does, and every plugin's look finds the same one."""
+    try:
+        return stack.enter_context(open(SHARED_LOCK, 'a'))
+    except OSError:
+        folder = os.open(os.path.dirname(SHARED_LOCK), os.O_RDONLY)
+        stack.callback(os.close, folder)
+        return folder
+
+
 def turn(after, waits, packages=False):
     """A look in its turn: anew()'s answer, AGAIN where something began while it queued, None where there is no more
     to do. packages: the early one after an update's packages, left out where the rest of the update ended meanwhile."""
@@ -1656,7 +1743,9 @@ def turn(after, waits, packages=False):
         if after != 'manual':
             # taken or not within SHARED_WAIT, it looks: the lock spares the box, no more. A run by hand
             # does not queue behind the other plugins'.
-            take(stack.enter_context(open(SHARED_LOCK, 'a')), SHARED_WAIT)
+            take(shared_lock(stack), SHARED_WAIT)
+        if removed():
+            return None
         lock = stack.enter_context(open(os.path.join(state_dir(), 'selfcheck.lock'), 'a'))
         if not take(lock, LOCK_WAIT):
             print(json.dumps({'message': 'another self-check is running', 'busy': True}))
@@ -1694,14 +1783,19 @@ def main(argv, plugin=None):
         if '--look' in argv:
             return looked(after, packages=True) if '--packages' in argv else looked(after)
         if after == 'recheck':
-            # cron's hourly look: only while a part is off, its switch is due, a check of one that only warns fails or
-            # something could not be looked at or is in doubt, and never into an update, an install or the boot
-            if not any(record().get(key) for key in ('off', 'due', 'failing', 'unlooked', 'doubts')):
+            # cron's hourly look: only while a part is off, its switch is due, a check of one that only warns fails,
+            # something could not be looked at or is in doubt, or there is no record that says so, and never into an
+            # update, an install or the boot
+            if settled():
                 print(json.dumps({'message': 'nothing switched off'}))
                 return 0
             if not lull(LULL):
                 print(json.dumps({'message': GOING_ON}))
                 return 0
+        if removed():
+            dropped()           # OPNsense's status would go on naming what it says is off
+            print(json.dumps({'message': 'the plugin is not there any more'}))
+            return 0
         os.makedirs(state_dir(), mode=0o750, exist_ok=True)
         until = time.monotonic() + WAIT_LIMIT
         if waits and after == 'update' and packages_in(WAIT_LIMIT):
@@ -1710,14 +1804,15 @@ def main(argv, plugin=None):
             if waits and not wait_quiet(until - time.monotonic(), after):
                 # the hourly look, or the next boot's, makes it
                 why = 'an update, an install or the boot still going on after %d s' % WAIT_LIMIT
-                if os.path.exists(SCRIPT):
+                if not removed():
                     put_off(after, why)
                 print(json.dumps({'message': 'not run: ' + why}))
                 return 0
             if turn(after, waits) != AGAIN or not waits:
                 return 0
     except Exception as e:      # never fail the caller: a hook, an installer, cron or configd
-        log(syslog.LOG_ERR, 'stopped: %s' % e)
+        if not removed():
+            log(syslog.LOG_ERR, 'stopped: %s' % e)
         print(json.dumps({'message': 'stopped: %s' % e}))
     return 0
 

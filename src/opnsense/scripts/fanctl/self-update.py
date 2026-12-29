@@ -245,7 +245,12 @@ def signed_manifest():
         if error.code == 404:
             raise Unsigned('%s is not signed yet: it has no %s' % (what, missing)) from error
         raise
-    key = signature_key(data, signature)
+    try:
+        key = signature_key(data, signature)
+    except (OSError, subprocess.SubprocessError) as error:
+        # the firewall's own doing, not GitHub's: no room for the two files OpenSSL reads, or OpenSSL not
+        # there, or not done in its time
+        raise Unsigned('the signature of %s could not be checked: %s' % (what, error)) from error
     if not key:
         raise Unsigned('the signature of %s does not verify with %s' % (
             what, 'any release key of this firewall' if glob.glob(os.path.join(KEYS, '*.pub'))
@@ -348,6 +353,9 @@ def update(found, signed):
         return say({'status': 'failed', 'tag': tag,
                     'message': 'GitHub says %s is commit %s, not the %s it was signed as; nothing was '
                                'installed' % (tag, str(confirmed)[:12], sha[:12])})
+    # what an update left that a power cut ended: one runs at a time (LOCK), and WORK outlives a boot
+    for left in glob.glob(os.path.join(WORK, NAME + '-update.*')):
+        shutil.rmtree(left, ignore_errors=True)
     work = tempfile.mkdtemp(prefix=NAME + '-update.', dir=WORK)
     try:
         archive = os.path.join(work, 'release.tar.gz')

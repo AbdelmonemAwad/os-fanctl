@@ -47,7 +47,8 @@
                                     the tachometer watched: this is the
                                     instrument the floor is measured with.
         fanctl.py restore           hand every channel back to the hardware,
-                                    now, from the captured baseline.
+                                    now, from the captured baseline. A daemon
+                                    that drives them waits, then takes them again.
         fanctl.py start             start the daemon (the rc script's path)
         fanctl.py stop              stop it, and make sure it let go
         fanctl.py restart           stop, then start
@@ -91,7 +92,9 @@
         our children before it restores, and SIGKILL does not reach a process in
         that state; the release then comes back as busy, and the incident file,
         the LOG_CRIT line, the rc status line and the page's one red alert are
-        the honest answer - power the appliance off and on.
+        the honest answer - power the appliance off and on. Nothing here waits
+        for that process longer than its time (sensors.run()), so the loop is not
+        held by it, nor the watchdog on its way out.
 
     "Restore" means exactly one thing: write back the control mode and the duty
     each channel was found under before this plugin touched it, which were read
@@ -181,6 +184,8 @@ DAEMON_BIN = '/usr/sbin/daemon'
 SELF = os.path.join(HERE, 'fanctl.py')
 
 CONFIG_XML = '/conf/config.xml'
+SAVE_WAIT = 5.0         # seconds a save of config.xml under way is waited for, at most
+SAVE_LOOK = 0.1         # and between two looks at it meanwhile
 GENERAL = './OPNsense/FanCtl/general'
 
 RUN_DIR = '/var/run/fanctl'
@@ -234,6 +239,10 @@ WATCHDOG_CYCLES = 6
 # takes well under a second.
 READ_SECONDS = 20.0
 
+# How long each of the two things may take that a cycle reads once a minute for the page and the record
+# alone, the chip's own temperature inputs and the load. Nothing is decided from them.
+SHOWN_SECONDS = 3.0
+
 # When a service its watchdog ended is started again: so many seconds after the stop, then after the
 # stop or the start that failed after that one, and once more. After the third it stays stopped. A
 # service that has gone round for AGAIN_FORGOTTEN seconds since begins the count anew.
@@ -253,7 +262,8 @@ STALL_RPM = 200
 SPIN_SECONDS = 6.0
 
 # How stale the daemon's own status document may be before a reader stops
-# trusting it and goes and looks for itself.
+# trusting it and goes and looks for itself: this, or three of the daemon's
+# cycles where that is longer (status()).
 STATUS_MAX_AGE = 30.0
 
 # How many times one run may hand the fans back and take them again.
@@ -276,9 +286,10 @@ HANDBACKS_ALLOWED = 3
 SETTLE_CYCLES = 5
 SETTLE_MIN = 60.0
 
-# Seconds between two tries at a hand-back that failed, while the self-check has fan
-# control switched off: nothing else would try again before a later check passes, and
-# a fan left there keeps the last duty written, whatever the temperature does.
+# Seconds between two tries at a hand-back that failed, while nothing is driven - fan
+# control switched off by the self-check, a contract that does not hold, a mode that only
+# watches: nothing else would try again before control is taken once more, and a fan left
+# there keeps the last duty written, whatever the temperature does.
 HANDBACK_AGAIN = 30.0
 
 # The hardware layer's exit codes that mean NOTHING WAS WRITTEN and no original
@@ -348,18 +359,24 @@ def load_table():
         return json.load(handle)
 
 
+# The kernel's smbios.* as smbios() read it, for the life of the process: it does not change while the
+# machine is up, and the control loop has the machine's name in every status it writes.
+_smbios = {}
+
+
 def smbios():
     """What the machine says it is, the same way both sibling plugins ask."""
-    values = {}
-    try:
-        done = subprocess.run(['/bin/kenv'], capture_output=True, text=True, timeout=10)
-        lines = done.stdout.splitlines() if done.returncode == 0 else []
-    except (OSError, subprocess.SubprocessError):
-        lines = []
-    for line in lines:
-        if line.startswith('smbios.'):
-            key, _, value = line.partition('=')
-            values[key.strip()] = value.strip().strip('"')
+    values = _smbios
+    if not values:
+        try:
+            done = sensors.run(['/bin/kenv'], timeout=10)
+            lines = done.stdout.splitlines() if done.returncode == 0 else []
+        except (OSError, subprocess.SubprocessError):
+            lines = []
+        for line in lines:
+            if line.startswith('smbios.'):
+                key, _, value = line.partition('=')
+                values[key.strip()] = value.strip().strip('"')
     fields = {
         'maker': values.get('smbios.planar.maker') or values.get('smbios.system.maker', ''),
         'product': values.get('smbios.planar.product') or values.get('smbios.system.product', ''),
@@ -408,6 +425,24 @@ def match_model(table=None, fields=None):
 MODEL_SENSORS = 'cpu,pch'
 
 
+def config_root(path=CONFIG_XML):
+    """config.xml's root element. OPNsense saves the file in place: Config::save() empties it, builds the new text
+    and only then writes it, so a read that meets a save finds nothing in it, or a text without its end. It is
+    looked at again until it is whole, SAVE_WAIT seconds at most; one that stays broken is an error, as it is to
+    ET.parse(), and one that is not there is one at once. It is read in one piece: a save between two would
+    spoil what began whole. OPNsense's lock is not waited for: a page's action holds it over a whole file."""
+    give_up = time.monotonic() + SAVE_WAIT
+    while True:
+        try:
+            with open(path, 'rb') as handle:
+                text = handle.read()
+            return ET.fromstring(text)
+        except ET.ParseError:
+            if time.monotonic() >= give_up:
+                raise
+        time.sleep(SAVE_LOOK)
+
+
 def settings(root=None):
     """The plugin's settings, with the table's defaults behind every one.
 
@@ -443,7 +478,7 @@ def settings(root=None):
 
     if root is None:
         try:
-            root = ET.parse(CONFIG_XML).getroot()
+            root = config_root(CONFIG_XML)
         except Exception:
             return values
 
@@ -1075,8 +1110,7 @@ def _npu_run(command, seconds=20):
     if not os.access(NPU_RUN, os.R_OK):
         return 127, "os-xgs-npu's npu-run.sh is not installed"
     try:
-        done = subprocess.run(['/bin/sh', NPU_RUN, str(seconds), command], capture_output=True,
-                              text=True, timeout=seconds + 30)
+        done = sensors.run(['/bin/sh', NPU_RUN, str(seconds), command], timeout=seconds + 30)
     except (OSError, subprocess.SubprocessError) as failure:
         return 1, str(failure)
     return done.returncode, (done.stdout or '').strip()
@@ -1098,7 +1132,7 @@ def _npu_celsius():
     if not os.access(CPLD_SENSORS, os.X_OK):
         return None
     try:
-        done = subprocess.run([CPLD_SENSORS, 'json'], capture_output=True, text=True, timeout=10)
+        done = sensors.run([CPLD_SENSORS, 'json'], timeout=10)
         value = json.loads(done.stdout.strip().splitlines()[-1]).get('npu_c')
         return float(value) if value is not None else None
     except (OSError, subprocess.SubprocessError, ValueError, IndexError, TypeError, AttributeError):
@@ -1347,7 +1381,7 @@ def sysctl_tach():
     that it could not read the chip.
     """
     found = {}
-    for line in sensors._run(['/sbin/sysctl', 'dev.ncthwm', 'dev.aibs'], timeout=10).splitlines():
+    for line in sensors._run(['/sbin/sysctl', 'dev.ncthwm', 'dev.aibs'], timeout=5).splitlines():
         match = _NCTHWM.match(line.replace('=', ': '))
         if match is None:
             continue
@@ -1914,7 +1948,17 @@ def unmark_held(name):
     return channels
 
 
-def restore(hardware=None, quiet=False, take_lock=True, again=False):
+def _has_original(hardware, name):
+    """Whether the helper keeps what this channel was under: it writes that down with the first duty after
+    a release and drops it with the release. Yes as well where it cannot be asked."""
+    try:
+        with ChipLock():
+            return hardware.read(name).get('saved') is not False
+    except Exception:                                   # noqa: BLE001 - nothing may stop a hand-back
+        return True
+
+
+def restore(hardware=None, quiet=False, take_lock=True, again=False, mine=()):
     """Hand every channel we ever touched back to the hardware. The last word.
 
     Deliberately forgiving about everything except giving up: it restores from
@@ -1927,11 +1971,24 @@ def restore(hardware=None, quiet=False, take_lock=True, again=False):
     again: one more go at a hand-back that failed and was said then (see
     HANDBACK_AGAIN). Each channel is tried once, so that the cycle it is made in
     is not held up, and a failure is not written down and said once more.
+
+    mine: the channels this process writes to. Another one can hand them back
+    beside it, which is what the page's button and "service fanctl restore" do:
+    each fan in held.json is released, and the record goes. A duty written after
+    that is in no record - so one of these that is not in it, and has an original
+    with the helper again, goes back into it and is handed back with the rest.
     """
     hardware = hardware or Hardware()
     baseline = read_json(BASELINE) or {}
     kept = baseline.get('channels') or {}
     held = (read_json(HELD) or {}).get('channels') or []
+    unnamed = [name for name in mine if name not in held and _has_original(hardware, name)]
+    if unnamed:
+        held = held + unnamed
+        try:
+            mark_held(held)
+        except OSError:
+            pass                # a disk that is full; the release below is what counts
 
     # Nothing was ever written, so there is nothing to write back - and writing
     # a "restore" to a chip this plugin never touched would itself be a write
@@ -2074,11 +2131,14 @@ class Watchdog(object):
     A loop that stood still says nothing against the fans or the settings, so
     this is the one stop the service is started again after: see start_again().
     Not where the fans could not be handed back - that is for a person to see to.
+    Nor where it is a duty held by hand that stood still (service=False, hold()):
+    the service was not running then, and it is not for this to start it.
     """
 
-    def __init__(self, hardware, seconds):
+    def __init__(self, hardware, seconds, service=True):
         self.hardware = hardware
         self.seconds = float(seconds)
+        self.service = service
         self.fired = False
 
     def __enter__(self):
@@ -2125,7 +2185,7 @@ class Watchdog(object):
             #     the release below would be refused as busy. This process is
             #     about to _exit, so no child of ours has anything left to do.
             _kill_our_children()
-            if restore(self.hardware, take_lock=False)['status'] == 'ok':
+            if restore(self.hardware, take_lock=False)['status'] == 'ok' and self.service:
                 remember_stop()
         finally:
             os._exit(70)
@@ -2144,8 +2204,7 @@ def _kill_our_children():
     one.
     """
     try:
-        done = subprocess.run(['/bin/pgrep', '-P', str(os.getpid())],
-                              capture_output=True, text=True, timeout=5)
+        done = sensors.run(['/bin/pgrep', '-P', str(os.getpid())], timeout=5)
         pids = [int(item) for item in done.stdout.split() if item.strip().isdigit()]
     except (OSError, ValueError, subprocess.SubprocessError):
         return []
@@ -2327,8 +2386,17 @@ def daemon():
     left = []
     handbacks = 0
     settle_until = 0.0
+    # Whether what is waited out until then is a hand-back made from outside this process.
+    from_outside = False
     again_at = 0.0
     forget_at = time.monotonic() + AGAIN_FORGOTTEN
+
+    def try_again():
+        """One more go at a hand-back that failed, where nothing is driven. See HANDBACK_AGAIN."""
+        nonlocal again_at
+        if time.monotonic() >= again_at and read_json(HELD):
+            restore(hardware, again=True)
+            again_at = time.monotonic() + HANDBACK_AGAIN
 
     def shape_for(floor_pct):
         """The curve, around one floor. Built here and not once at start, because
@@ -2362,6 +2430,28 @@ def daemon():
                 off = switched_off()
                 channels = [name for name in wanted
                             if name in [item['name'] for item in found['channels']]]
+
+                # What this loop holds and the record does not name any more has been
+                # handed back beside it, by the page's button or "service fanctl
+                # restore". Going on would write to those fans with nothing on disk to
+                # say so, and no hand-back would undo it afterwards: not the one at the
+                # stop, not the watchdog's, not the one at the next start. So they are
+                # left with the hardware for the time a hand-back of this loop's own is
+                # waited out. It is not one of HANDBACKS_ALLOWED: nothing has failed.
+                named = (read_json(HELD) or {}).get('channels') or []
+                if any(name not in named for name in held_now):
+                    restore(hardware, mine=held_now)
+                    driving = []
+                    held_now = []
+                    written.clear()
+                    for governor in governors.values():
+                        governor.forget()
+                    again_at = time.monotonic() + HANDBACK_AGAIN
+                    from_outside = True
+                    wait = max(SETTLE_MIN, options['interval'] * SETTLE_CYCLES)
+                    settle_until = time.monotonic() + wait
+                    log('the fans were handed back from outside the service, from the page or with '
+                        'service fanctl restore; they stay with the hardware for %d seconds' % wait)
 
                 # The baseline is taken here, before the contract is judged,
                 # and the ordering is not arbitrary: one of the contract's own
@@ -2398,18 +2488,18 @@ def daemon():
                 # off: what the writes rely on did not hold when it last looked,
                 # so nothing is written until it holds again - but for a fan that
                 # could not be handed back, here or in the branch below, which is
-                # tried again as long as this lasts.
+                # tried again as long as nothing is driven.
                 if options['mode'] == 'monitor' or not channels or off:
                     if driving:
                         restore(hardware)
                         driving = []
                         held_now = []
+                        written.clear()
                         for governor in governors.values():
                             governor.forget()
                         again_at = time.monotonic() + HANDBACK_AGAIN
-                    elif off and time.monotonic() >= again_at and read_json(HELD):
-                        restore(hardware, again=True)
-                        again_at = time.monotonic() + HANDBACK_AGAIN
+                    else:
+                        try_again()
                     if off:
                         state = off
                     elif options['mode'] == 'monitor':
@@ -2436,8 +2526,10 @@ def daemon():
                         restore(hardware)
                         driving = []
                         held_now = []
+                        written.clear()
                         for governor in governors.values():
                             governor.forget()
+                        again_at = time.monotonic() + HANDBACK_AGAIN
 
                         # And now the part that is not about this cycle. A
                         # hand-back CLEARS some of what the contract reads -
@@ -2448,6 +2540,7 @@ def daemon():
                         # two-second interval, indefinitely. So each hand-back is
                         # counted and the next one is made to wait.
                         handbacks += 1
+                        from_outside = False
                         settle_until = time.monotonic() + max(
                             SETTLE_MIN, options['interval'] * SETTLE_CYCLES)
                         if handbacks > HANDBACKS_ALLOWED:
@@ -2463,6 +2556,7 @@ def daemon():
                         write_status(options, key, entry, found, reading, lines, {},
                                      'handed back (%s)' % ', '.join(broken))
                     else:
+                        try_again()
                         write_status(options, key, entry, found, reading, lines, {},
                                      'not driving')
                     _sleep(options['interval'], cycle_started)
@@ -2472,11 +2566,17 @@ def daemon():
                     # The contract holds again, and that is not yet enough. See
                     # the hand-back above: it is the waiting that stops a fan
                     # alternating between two control laws all night.
-                    write_status(options, key, entry, found, reading, lines, {},
-                                 'the fans were handed back %d time(s) in this run; waiting '
+                    try_again()
+                    if from_outside:
+                        state = ('the fans were handed back from outside the service, from this '
+                                 'page or with service fanctl restore; %.0f more seconds before '
+                                 'they are taken again' % (settle_until - time.monotonic()))
+                    else:
+                        state = ('the fans were handed back %d time(s) in this run; waiting '
                                  '%.0f more seconds for the contract to stay true before '
                                  'taking them again'
                                  % (handbacks, settle_until - time.monotonic()))
+                    write_status(options, key, entry, found, reading, lines, {}, state)
                     _sleep(options['interval'], cycle_started)
                     continue
 
@@ -2585,7 +2685,7 @@ def daemon():
                             reason = ('manual: %d%% was chosen on the settings page.'
                                       % options['manual_duty'])
                     else:
-                        duty, reason = governor.decide(celsius, time.time())
+                        duty, reason = governor.decide(celsius, time.monotonic())
 
                     applied = fan.get('duty')
                     if applied is None:
@@ -2649,7 +2749,7 @@ def daemon():
 
                 if trouble:
                     log('handing the fans back: %s' % trouble, syslog.LOG_ERR)
-                    restore(hardware)
+                    restore(hardware, mine=held_now)
                     driving = []
                     held_now = []
                     for governor in governors.values():
@@ -2674,7 +2774,7 @@ def daemon():
         # a value of its own: a return inside a finally discards whatever
         # brought the function here, including an exception on its way up, and
         # the outcome of the restore is carried out in a variable instead.
-        gave_back = restore(hardware)
+        gave_back = restore(hardware, mine=held_now)
         log('stopped; hardware fan control is back' if gave_back['status'] == 'ok'
             else 'stopped, and the fans could NOT be handed back',
             syslog.LOG_NOTICE if gave_back['status'] == 'ok' else syslog.LOG_CRIT)
@@ -2750,7 +2850,7 @@ def superio_for_status(now=None):
     now = time.time() if now is None else now
     if now - _superio_cache['at'] >= SUPERIO_STATUS_SECONDS:
         try:
-            entries, reason = sensors.read_superio()
+            entries, reason = sensors.read_superio(seconds=SHOWN_SECONDS)
         except Exception as failure:        # noqa: BLE001 - a display, never a stop
             entries, reason = [], 'error: %s' % failure
         _superio_cache.update({'at': now, 'entries': entries, 'reason': reason})
@@ -3049,13 +3149,19 @@ def hold(channel, duty, seconds, enforce_floor, watch_tach):
 
     samples = []
     stopped = False
+    handed_back = False
     complaint = ''
     ok = False
+    # Named in the record beside this one: the fans an earlier run could not hand
+    # back. They stay in it, and the restore below tries them once more.
+    left = (read_json(HELD) or {}).get('channels') or []
+    mine = []
 
-    with Watchdog(hardware, seconds + 30):
+    with Watchdog(hardware, seconds + 30, service=False):
         try:
             capture_baseline(hardware, [channel], found)
-            mark_held([channel])
+            mark_held([name for name in left if name != channel] + [channel])
+            mine = [channel]
             try:
                 ok, complaint = apply_duty(hardware, channel, duty)
             except Refused as refusal:
@@ -3064,7 +3170,8 @@ def hold(channel, duty, seconds, enforce_floor, watch_tach):
                 # it: the restore in the finally below would otherwise hand back a
                 # channel nobody wrote to, which for a channel with no saved
                 # original means writing the chip's own full-output setting to it.
-                if refusal.code in NOTHING_WRITTEN:
+                if refusal.code in NOTHING_WRITTEN and channel not in left:
+                    mine = []
                     unmark_held(channel)
                 raise
             if ok:
@@ -3072,6 +3179,12 @@ def hold(channel, duty, seconds, enforce_floor, watch_tach):
                 deadline = applied_at + seconds
                 while not _stopping and time.monotonic() < deadline:
                     time.sleep(1.0)
+                    if channel not in ((read_json(HELD) or {}).get('channels') or []):
+                        # Another process handed it back, the page's button or
+                        # "service fanctl restore": the fan is at the hardware's
+                        # duty now, and its speed says nothing about this one.
+                        handed_back = True
+                        break
                     rpm = hardware_rpm(hardware, channel, found)
                     # Whether this sample is old enough to mean anything, decided
                     # from the moment of the write rather than reconstructed from
@@ -3087,17 +3200,24 @@ def hold(channel, duty, seconds, enforce_floor, watch_tach):
                         stopped = True
                         break
         finally:
-            result = restore(hardware)
+            result = restore(hardware, mine=mine)
+    if handed_back:
+        ok = False
+        complaint = ('%s was handed back from outside before the time was over, so the duty was '
+                     'not held to the end.%s'
+                     % (channel, ' Nothing was written down about the floor.' if watch_tach else ''))
 
     # What this test is entitled to claim. Three answers and not two, because
     # "not seen to stop" is not the same as "seen to keep turning": a test cut
     # short by a signal, one whose tachometer could not be read, and one too
     # short to have judged the tach at all, all end with stopped == False, and
     # every one of them used to be written down as a duty this fan survives.
+    # So does one whose fan was handed back under it: its last samples may be of
+    # the hardware's own duty.
     judged = [item for item in samples if item['settled'] and item['rpm'] is not None]
     if stopped:
         verdict = 'stopped'
-    elif len(judged) >= 2 and all(item['rpm'] >= STALL_RPM for item in judged):
+    elif not handed_back and len(judged) >= 2 and all(item['rpm'] >= STALL_RPM for item in judged):
         verdict = 'turning'
     else:
         verdict = 'inconclusive'
@@ -3116,7 +3236,7 @@ def hold(channel, duty, seconds, enforce_floor, watch_tach):
 
     if watch_tach:
         answer.update(record_measurement(channel, duty, samples, verdict, options))
-        if verdict == 'inconclusive':
+        if verdict == 'inconclusive' and not handed_back:
             answer['detail'] = ((answer['detail'] + ' ') if answer['detail'] else '') + (
                 'This test is not a measurement of anything: the fan was not seen to stop and '
                 'was not seen to keep turning either - %d of %d samples could be judged. '
@@ -3261,7 +3381,8 @@ def status():
     """
     running = daemon_pid()
     document = read_json(STATUS)
-    if running and document and (time.time() - document.get('at', 0)) < STATUS_MAX_AGE:
+    if running and document and (time.time() - document.get('at', 0)) < max(
+            STATUS_MAX_AGE, 3 * (document.get('interval') or 0)):
         document['service'] = {'running': True, 'pid': running}
         entry = match_model()[1]
         live_board_fans(document.get('fans') or [], entry)

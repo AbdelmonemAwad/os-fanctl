@@ -62,8 +62,9 @@
         npu_dies,   way where there are three or more of a kind, the count added by the widget.
         board_inputs
 
-        phys_hottest,   The port PHYs and the memory modules, folded where there are two or more:
-        dimms_hottest   the line is the hottest of them, and says so, with how many there are.
+        phys_hottest,   The port PHYs, the memory modules and the processor's own readings (one for
+        dimms_hottest,  each of its dies), folded where there are two or more: the line is the
+        dies_hottest    hottest of them, and says so, with how many there are.
 
         range_day,      Under the memory's line and the hottest port PHY's, the record's lowest,
         range_hour,     mean and highest of that sensor, over the last day - or the last hour while
@@ -105,6 +106,7 @@
             <board_inputs>board inputs</board_inputs>
             <phys_hottest>hottest of %s port PHYs</phys_hottest>
             <dimms_hottest>hottest of %s memory modules</dimms_hottest>
+            <dies_hottest>hottest of %s processor readings</dies_hottest>
             <range_day>last day %s</range_day>
             <range_hour>last hour %s</range_hour>
             <range_legend>lowest / mean / highest</range_legend>

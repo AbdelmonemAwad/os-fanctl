@@ -200,13 +200,12 @@ fanctl_pidof()
 # It exists for one case, and that case is the sharpest edge in this script. The
 # restore at the end of a stop is a no-op only when this plugin is driving nothing.
 # Run underneath a controller that IS driving something, it releases those channels
-# and clears the record of which ones were held - and fanctl.py writes that record
-# once, when it takes control, and not again (mark_held() is reached only on the "if
-# not driving" transition). From that moment the controller is driving fans that
-# nothing on disk says are driven, and the next kill leaves a duty pinned with nothing
-# left to say so and no incident recorded. So before this script hands the fans back,
-# it makes sure there is nobody left to hand them back underneath. One ps(1), paid on
-# a stop and on a status that found no pidfile.
+# and clears the record of which ones were held - and the controller finds that out at
+# its next cycle, not before (daemon() in fanctl.py). A duty it writes in between is one
+# that nothing on disk says is held, and a kill at that moment leaves it pinned with
+# nothing left to say so and no incident recorded. So before this script hands the
+# fans back, it makes sure there is nobody left to hand them back underneath. One
+# ps(1), paid on a stop and on a status that found no pidfile.
 #
 # The answer is one line, space separated, however many it finds: it ends up inside a
 # status line, and OPNsense reads that line as a line.

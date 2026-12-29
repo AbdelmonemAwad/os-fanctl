@@ -137,15 +137,23 @@ not hardware):
 | an unhandled exception | anything unforeseen | restore, exit 1 |
 | a sensor stops answering | no honest duty can be inferred | never took control; `sensors` line failed |
 | a read-back disagrees | something else is writing to this chip | `75% was written and 12% read back` → restore, exit 1 |
-| the helper refuses | its own floor, its own read-back check, its own busy lock | the refusal is shown in the helper's words; nothing is retried behind it |
+| the helper refuses | its own floor, its own read-back check, its own busy lock | the refusal is shown in the helper's words; nothing is retried behind it, but for the lock: a run that found it taken touched nothing, and is made again for a second at most |
 | a driven fan stalls | the floor is wrong | `stopped turning at 75%, which is above its floor of 40%` → restore, exit 1 |
 | above the panic point | this plugin is not what is keeping the machine cool | `reached 90.0 C, above the panic point of 85 C` → restore, exit 1 |
 | the watchdog | the loop stopped going round at all | restore inside the `SIGALRM` handler, then `os._exit`; started again later, see below |
+| handed back from outside | the page's button or `service fanctl restore`, beside a running loop | at its next cycle the loop finds its fans gone from `held.json`, leaves them alone for 60 s or five cycles, then takes them again with a new record (2026-12-27) |
 | the rc `stop` | a daemon that was killed never ran its own path | `stop` always ends with a `restore`, running or not |
 | package removal | the rc script and the Python are packaged files | `pre-deinstall` stops and restores **before** the files go |
 
 None of these retries into a loop. A daemon that took the fans back every ten seconds to fail the
-same way would be a fan oscillating between two control laws all night.
+same way would be a fan oscillating between two control laws all night. What is tried again is a
+hand-back that failed: every 30 seconds, for as long as the loop runs and drives nothing.
+
+**The record of what is held is the loop's own to check.** `held.json` is what every hand-back goes by,
+and `restore` removes it whoever runs it. A loop that went on writing after that would drive fans with
+nothing on disk to say so, and neither its own stop nor the next start would give them back. So it reads
+the record every cycle, and a hand-back it makes itself also covers a channel it has written to that the
+record does not name, where the helper has kept an original for it (`tools/test-handback.py`).
 
 **The watchdog's stop is the one the service comes back from by itself.** It says that the loop stood
 still, not that a fan or a setting was wrong, and what held it is over in minutes as a rule: on
@@ -160,7 +168,21 @@ and not from one boot to the next.
 seconds together, a command that cannot even be killed is left behind after one more, and the question
 over the coprocessor's link stays out beside the loop after 3 seconds, its last answer standing for a
 minute and a half at most. The driver's own nodes are asked in a call apart, so that the processor's
-temperature, the one the fans follow, comes in whatever the coprocessor does.
+temperature comes in whatever the coprocessor does. The link's interface is asked for with
+`ifconfig -n`: without it ifconfig(8) goes through the kernel's modules first, and that waits for a
+driver that is being unloaded until it is gone.
+
+Measured on the XGS 136 on 2026-12-29, through one recovery of its coprocessor with the processor's fan
+held at 100 percent: `ifconfig mvmgmt0` stood for 37 seconds and `ifconfig -n mvmgmt0` for 1.6 at the
+longest, and the loop had 16 seconds at the longest between two decisions. The coprocessor's own
+temperature, which the table has the fans of this model follow as well, was away for longer than its last
+answer stands. So the fan went back to the hardware, as for any temperature a decision needs, and the
+service took it again two minutes later.
+
+The same limit holds for the chip's helper, for the load the record keeps, and for what a hand-back
+starts inside the watchdog: every one of them is run by `sensors.run()`, because `subprocess.run()` waits
+without a limit for a program it has killed and that stands in the kernel. A helper that stands there is
+said to be one that did not answer, the hand-back that needs it is an incident, and the loop goes on.
 
 `SIGALRM` restores inside the handler and then calls `os._exit`, skipping every `finally` on the
 way out. Deliberate: a process that has just proven it cannot finish a loop must not be trusted to
@@ -260,7 +282,7 @@ table says should have a fan turning on it.
   and fits a SmartFan IV curve that is flat below 40 C equally well (**V**, and the ambiguity is the
   finding). Settling it needs three writes — bank select `0x4E`, then reads of `0x102` and `0x109` —
   none of which is a fan setting and all of which are writes to this chip, so they belong to the
-  owner with his eyes on the machine, not to a plugin and not to an agent.
+  owner, with their eyes on the machine, and not to a plugin.
 * **One curve for all driven fans.** The sensor group is per channel and the floor is per channel,
   but the shape is shared. A machine with a CPU fan and a chassis fan that want different shapes is
   a real case this version does not cover.
@@ -300,8 +322,9 @@ table says should have a fan turning on it.
 
 The watchdog length is **not** a setting: six intervals, floor 45 s. A watchdog whose length can be
 typed into a page is a watchdog somebody will one day set to an hour. The readings of one cycle - the
-temperatures, the chip, and once a minute the chip's own inputs - add up to 43 s at the most
-(`tools/test-cycle-limits.py`).
+temperatures, the chip, and once a minute the chip's own inputs and the load - add up to 42 s at the
+most, with every program they start standing in the kernel at once (`tools/test-cycle-limits.py` runs
+such a cycle of the loop).
 
 Every bound is enforced twice — in `FanCtl.xml` and again in `settings()` in `fanctl.py` — because
 the daemon reads `config.xml` with no model in front of it, and a file restored from a backup
@@ -353,6 +376,10 @@ its own, and the coprocessor's cores likewise, from three of a kind; the port PH
 modules fold from two, into a card named as the hottest of them, with its own record, because the
 hottest PHY and the memory are the cards those two are read for (2026-11-17). The dashboard widget
 folds them the same way and gives those two lines the record's three figures over the last day.
+The processor's own readings fold from two as well: one on most boards, one for each die on a
+larger processor, and an EPYC gives each of them four times. **Hottest**, in the strip, is the
+highest reading of that second. The names on the cards and in the widget are sensors.py's, put
+into the language of the GUI by ServiceController.php as they pass.
 The fans and the load are rows. **Settings**
 is OPNsense's own form with the form's own **Apply**, which saves and restarts the controller
 (~~a "Save and apply" button that followed the reader down the form~~ until 2026-10-17: the form

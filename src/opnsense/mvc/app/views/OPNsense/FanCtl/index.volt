@@ -141,7 +141,8 @@
         /* The API answers a refusal with `detail` and the script behind it with `message`. Take
            whichever arrived, because which one does depends on how far the request got. */
         function failure_text(data) {
-            const detail = data ? (data.detail || data.message) : null;
+            /* status_msg is where OPNsense's own service actions put their sentence */
+            const detail = data ? (data.detail || data.message || data.status_msg) : null;
             return detail ? '<br/><br/>' + $('<div/>').text(detail).html() : '';
         }
 
@@ -381,13 +382,30 @@
            the lowest, the mean and the highest of the window - and that is the card these two are
            read for: an XGS 3300 without an expansion module has two PHYs, and drew a card for each
            and none that said which was the hotter. `hottest` names such a card for what it is;
-           `title` is the name a fold of cores keeps, with its count. */
+           `title` is the name a fold of cores keeps, with its count. The processor's own readings
+           likewise, since 2026-12-27: one on most of these machines, two or more where it is made
+           of several dies, and twenty on an XGS 5500. */
         const FOLD = {
             cpu_core: {at: 3, title: "{{ lang._('processor cores') }}"},
             npu_core: {at: 3, title: "{{ lang._('coprocessor cores') }}"},
+            cpu_die: {at: 2, hottest: "{{ lang._('hottest of {n} processor readings') }}"},
             phy: {at: 2, hottest: "{{ lang._('hottest of {n} port PHYs') }}"},
             dimm: {at: 2, hottest: "{{ lang._('hottest of {n} memory modules') }}"}
         };
+
+        /* The sensor with the highest reading, or null where none has one. */
+        function hottest_now(sensors) {
+            let hot = null;
+            sensors.forEach(function (sensor) {
+                if (sensor.celsius === null || sensor.celsius === undefined) {
+                    return;
+                }
+                if (hot === null || Number(sensor.celsius) > Number(hot.celsius)) {
+                    hot = sensor;
+                }
+            });
+            return hot;
+        }
 
         /* {kind: how many} for each kind that folds in this reading: its sensors not proved
            constant, when there are at least FOLD[kind].at of them. */
@@ -441,32 +459,13 @@
                 return;
             }
 
-            /* Heat. The sensor is the one the record calls hottest, matched by name against the
-               live list; where the record has not arrived, the hottest live reading. The number
-               is this second. The room it has left is the collector own PER-SENSOR figure and is
-               never a subtraction done here: a tjmax is meaningless against a chipset zone, and
-               the collector already knows which limit belongs to which sensor. */
-            const sensors = ((state_doc.temperatures || {}).sensors) || [];
-            const wanted = ((trend_doc || {}).hottest || {}).sensor;
-            let hot = null;
-            sensors.forEach(function (sensor) {
-                if (sensor.celsius === null || sensor.celsius === undefined) {
-                    return;
-                }
-                if (wanted && sensor.name === wanted) {
-                    hot = sensor;
-                }
-            });
-            if (hot === null) {
-                sensors.forEach(function (sensor) {
-                    if (sensor.celsius === null || sensor.celsius === undefined) {
-                        return;
-                    }
-                    if (hot === null || Number(sensor.celsius) > Number(hot.celsius)) {
-                        hot = sensor;
-                    }
-                });
-            }
+            /* Heat: the hottest reading this second. It was the sensor the record calls hottest of
+               the last day, with its reading now: after a start, a processor that had been at 83 C
+               for a minute stood here as "Hottest 45.6 C" over a coprocessor at 76.5 C. The room
+               it has left is the collector own PER-SENSOR figure and is never a subtraction done
+               here: a tjmax is meaningless against a chipset zone, and the collector already knows
+               which limit belongs to which sensor. */
+            const hot = hottest_now(((state_doc.temperatures || {}).sensors) || []);
 
             const $heat = $('#fc-vital-heat').removeClass('fc-hot');
             const $heat_value = $heat.find('.fc-vital-value').empty();
@@ -1204,10 +1203,23 @@
 
         /* The per-channel workbench: what the floor is, how to measure one, and how to hold a
            duty for a moment. Every control here is drawn from the probe, so a channel that does
-           not exist cannot be typed into. */
+           not exist cannot be typed into. The probe comes again twice a minute while the tab is
+           open: a duty being typed is not taken away from under the hands, and one that was typed
+           is still there afterwards. */
         function draw_workbench() {
-            const $body = $('#workbench-body').empty();
             const running = state_doc && is_object(state_doc.service) && state_doc.service.running;
+            const typed = {};
+            let typing = false;
+            $('.fc-duty').each(function () {
+                if (this.value !== this.defaultValue) {
+                    typed[$(this).attr('data-channel')] = this.value;
+                }
+                typing = typing || $(this).is(':focus');
+            });
+            if (typing && !running) {
+                return;
+            }
+            const $body = $('#workbench-body').empty();
             const chip = (probe_doc && is_object(probe_doc.chip)) ? probe_doc.chip : null;
             const channels = (chip && $.isArray(chip.channels)) ? chip.channels : [];
             const floors = (probe_doc && is_object(probe_doc.floors)) ? probe_doc.floors : {};
@@ -1294,7 +1306,11 @@
                 const $duty = $('<input type="number" class="form-control fc-duty"/>')
                     .attr('min', lowest).attr('max', 100).attr('step', 5)
                     .attr('data-channel', name)
-                    .val(floor === null || floor === undefined ? 60 : Math.max(floor, 60));
+                    .attr('aria-label', name + ' (%)')
+                    .attr('value', floor === null || floor === undefined ? 60 : Math.max(floor, 60));
+                if (typed[name] !== undefined) {
+                    $duty.val(typed[name]);
+                }
                 $controls.append($duty);
                 $controls.append($('<button type="button" class="btn btn-default fc-hold"/>')
                     .attr('data-channel', name)
@@ -3247,7 +3263,7 @@
                                 <b>{{ lang._('The chip') }}</b>
                                 <span class="pull-right">
                                     <i class="fa fa-info-circle fa-sm fa-fw text-primary"></i> <small>{{ lang._('full help') }}</small>
-                                    <a href="#" class="fc-help-toggle"><i class="fa fa-toggle-off fa-fw text-danger"></i></a>
+                                    <a href="#" class="fc-help-toggle" aria-label="{{ lang._('full help') }}"><i class="fa fa-toggle-off fa-fw text-danger"></i></a>
                                     <button id="probeRefreshAct" class="btn btn-xs btn-default" type="button" title="{{ lang._('Refresh') }}">
                                         <i class="fa fa-fw fa-refresh"></i>
                                     </button>

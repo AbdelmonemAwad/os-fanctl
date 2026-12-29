@@ -160,6 +160,11 @@ The watchdog's stop is the one the service comes back from by itself, 5 minutes 
 the loop stood still, not that a fan was at fault. After three such starts in a row it stays stopped
 and the log says so.
 
+**Handing the fans back by hand** - the button on the page, or `service fanctl restore` - works beside
+a running service too. The service then leaves those fans with the hardware for a minute, or for five
+of its decisions where that is longer, says so on the page, and takes them again as the settings ask.
+To leave them with the hardware for good, choose Watch only, or stop the service and turn it off.
+
 ## The board curve's return to the standard curve
 
 On a board that drives its fans itself - the AMDA0202 board of the XGS 2100, 2300, 3100 and 3300 -
@@ -264,8 +269,9 @@ The hardware table is the thing that is meant to grow. The reference machine is 
 |---|---|---|
 | XG 330 rev 2 | control: one channel taken over, driven and handed back, 1,332 to 5,844 rpm; floor not measured | the reference machine, 2026-09-22 |
 | XGS 2100, 2300, 3100 and 3300 (board AMDA0202) | watched; the board's two curves chosen through Board fan curve | an XGS 3300, 2026-10-30 and 2026-11-17 |
-| XGS 136 | watched, not driven: one fan on CPUFAN, 4,981 rpm under SmartFan IV at 40% | an XGS 136, 2026-10-13 |
+| XGS 136 | control: one fan on CPUFAN, held at 100% and handed back, about 5,500 rpm, against 4,981 to 5,314 under SmartFan IV at 40%; floor not measured | an XGS 136, 2026-10-13 and 2026-12-29 |
 | XGS 116 and 116w (board AMDA0208) | watched, not driven, by the table: CPUFAN, about 2,454 rpm under SmartFan IV and 4,410-4,440 rpm held at 100% | read on an XGS 116 r1 by its owner, 2026-11-18 ([#61](https://github.com/AbdelmonemAwad/os-fanctl/issues/61)); no XGS 116 has run this entry here |
+| XGS 88, 88w, 108 and 108w | named, nothing to drive: no fan | the vendor's datasheet (fanless, 0 dBA); no such appliance has run this entry |
 
 The XGS 116 entry has not run on any appliance: there is no XGS 116 in the lab. What ran on
 2026-11-29 is `tools/test-default-sensors.py`, on a workstation: the 116's SMBIOS strings match
@@ -343,6 +349,8 @@ on `main` reaches installed firewalls when it is released, not before; with no r
 Tested by `tools/test-self-update.py`, which the checks run - releases made and signed in the test with
 throwaway keys: what is taken and refused, and what an update installs - and on an XGS 3300 through the
 *Plugins* tab, with seven other plugins: [the plugins' signed releases, measured](https://github.com/AbdelmonemAwad/os-xgs-npu/blob/main/docs/measurements/signed-plugin-releases-2026-11-07.md).
+How a release is laid down is tested by `tools/test-copy-files.py`: each file whole, by a rename, and none of
+them where the disk has no room for all; and what the package's removal takes of a release installed over it.
 
 <!-- selfcheck: begin - written by os-xgs-npu's tools/selfcheck/generate.py from selfcheck.json -->
 
@@ -366,7 +374,8 @@ update, the firewall short of memory or room - is no failure: every part stays a
 a line in the system log says so, and the next hour looks again. What still fails after three hours of that,
 with the library still left out, has failed.
 
-The self-checks of all the plugins installed look one after another, never all at once. The record of the
+The self-checks of all the plugins installed look one after another, so that they do not load the firewall
+together; one that has waited half an hour for its turn looks all the same. The record of the
 last one is `/var/db/os-fanctl/selfcheck.json`. It cannot see what no file and no command shows: how OPNsense
 behaves with real traffic.
 

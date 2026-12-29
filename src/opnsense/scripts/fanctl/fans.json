@@ -183,7 +183,7 @@
         "The HWM window is at 0xa30, from three independent sources: devinfo -rv reports ncthwm0 at 0xa35-0xa36 (V), ncthwm.c sets .base_offset = 5 and allocates two ports (D), and the board's own DSDT carries Name (IO3B, 0x0A30) (D).",
         "The chip's own critical-duty backstop is ARMED on channel 1 at raw 255 - full speed - and is NOT armed on channels 2 to 5 (V, fanctl-io status, 2026-09-22). That matters for exactly one thing: on channel 1, a controller that dies with a duty latched has something in hardware behind it. On the other four, a latched duty is latched until a person intervenes.",
         "Four channels read 0 rpm. That is NOT four stopped fans and this plugin never says it is: a tach of zero means this chip is not being told about a fan there - no fan, or a fan with no tach wire, or a fan on a header this chip does not sample. Nothing in software can tell those apart, so they are reported as silent and are never driven. The appliance also has a power supply with its own fan, which was also replaced, and there is no sensor anywhere on this machine for it (V: nothing in the sysctl tree, and no BMC - /dev/ipmi* does not exist).",
-        "Temperatures on this machine, exhaustively, 2026-09-22 (V): dev.cpu.0..3.temperature (coretemp, on-die, tjmax 100.0 C), dev.pchtherm.0.temperature (Skylake PCH, with its own trip points t0temp 108.0, t1temp 111.0, t2temp 114.0 and ctt 115.0), hw.acpi.thermal.tz0/tz1.temperature (board zones, _CRT 119.1 C each). ncthwm exposes NO temperatures at all although the NCT6779D has temperature inputs, and nobody has read those inputs on this machine. The OPNsense dashboard's own Thermal widget shows pchtherm and the two ACPI zones and does NOT show the cores, which is how an owner comes to see 47 C while his cores are at 74.",
+        "Temperatures on this machine, exhaustively, 2026-09-22 (V): dev.cpu.0..3.temperature (coretemp, on-die, tjmax 100.0 C), dev.pchtherm.0.temperature (Skylake PCH, with its own trip points t0temp 108.0, t1temp 111.0, t2temp 114.0 and ctt 115.0), hw.acpi.thermal.tz0/tz1.temperature (board zones, _CRT 119.1 C each). ncthwm exposes NO temperatures at all although the NCT6779D has temperature inputs, and nobody has read those inputs on this machine. The OPNsense dashboard's own Thermal widget shows pchtherm and the two ACPI zones and does NOT show the cores, which is how an owner comes to see 47 C while the cores are at 74.",
         "The firmware left its own fan trip points behind in ACPI zone 0: _ACx = 71.1, 55.1, 50.1, 45.1, 40.1 C (V). That is the vendor's fan curve, in a sysctl, written for the fan the appliance shipped with. It is worth knowing and it is not a setting.",
         "An unsettled reading, recorded rather than smoothed away: with the channel held at a fixed 100% (mode 0, duty raw 255 both times), the tachometer read 5869 rpm at one moment and 5075-5094 rpm forty minutes later (V, three consecutive reads each time, all agreeing with each other). The duty register did not change between them. A 13% drop at a fixed duty has no explanation here - a rail sagging under load and a tachometer that is not counting what we think it counts are both consistent with it - and it is exactly the kind of thing a floor measured in one of those two states would get wrong.",
         "ncthwm_query_fan_speed() takes no lock at all - there is no mutex in struct ncthwm_softc (D). Two sysctl readers already race each other inside the kernel, and a userland sequence through /dev/io races the kernel with nothing to serialise against. Everything this plugin does is shaped by that: quantised duties so most cycles write nothing at all, one write per change, a read-back after every write which gives hardware control back when it does not agree - and, in probe.py, a second read of every setting before any of them is believed."
@@ -329,7 +329,7 @@
         ]
       },
       "control": false,
-      "control_reason": "Watched, not driven, by this entry. The board's one fan is on the NCT6779D's CPUFAN header (chip ID 0xc562, monitoring window at 0xa30), read by its owner at 2,400-2,600 rpm under the chip's own SmartFan IV curve at 46-53 percent. He held it at 100 percent for 15 seconds and it went to 4,410-4,440 rpm and was handed back to SmartFan IV; he then held it at a fixed 100 percent through the daemon, with this plugin's own acceptance of an unconfirmed entry. Those are his readings on his machine; none was taken here. No floor has been measured on this board, so a curve or any duty below 100 percent is not offered; and control stays off in the table until a second reading on this board and the floor test have been made.",
+      "control_reason": "Watched, not driven, by this entry. The board's one fan is on the NCT6779D's CPUFAN header (chip ID 0xc562, monitoring window at 0xa30), read by its owner at 2,400-2,600 rpm under the chip's own SmartFan IV curve at 46-53 percent. They held it at 100 percent for 15 seconds and it went to 4,410-4,440 rpm and was handed back to SmartFan IV; they then held it at a fixed 100 percent through the daemon, with this plugin's own acceptance of an unconfirmed entry. Those are the owner's readings on their machine; none was taken here. No floor has been measured on this board, so a curve or any duty below 100 percent is not offered; and control stays off in the table until a second reading on this board and the floor test have been made.",
       "fans": [
         {
           "channel": "CPUFAN",
@@ -349,10 +349,32 @@
             "to_pct": 100,
             "rpm_before": 2454,
             "rpm_after": 4410,
-            "measured": "XGS 116 r1 (AMDA0208-0001, board revision 05), 2026-11-18, by its owner at the machine, reported in os-fanctl#61: configctl fanctl set CPUFAN 100 15 from SmartFan IV at 46-53 percent; the tachometer went from about 2,454 rpm to a stable 4,410-4,440 rpm and the channel was handed back to SmartFan IV after 15 seconds (status ok, verdict turning, restored true). from_pct is the middle of the 46-53 percent he read; the original 40x20 mm fan had been replaced by a quieter 40x20 mm PWM fan on the same four-pin header."
+            "measured": "XGS 116 r1 (AMDA0208-0001, board revision 05), 2026-11-18, by its owner at the machine, reported in os-fanctl#61: configctl fanctl set CPUFAN 100 15 from SmartFan IV at 46-53 percent; the tachometer went from about 2,454 rpm to a stable 4,410-4,440 rpm and the channel was handed back to SmartFan IV after 15 seconds (status ok, verdict turning, restored true). from_pct is the middle of the 46-53 percent they read; the original 40x20 mm fan had been replaced by a quieter 40x20 mm PWM fan on the same four-pin header."
           }
         }
       ]
+    },
+    "xgs-88-108": {
+      "display": "XGS 88, 88w, 108 and 108w (no fan)",
+      "comment": [
+        "The four TOPAZ desktops the vendor's datasheet gives no fan: 0 dBA, fanless (brochure of",
+        "2026-09-08). There is no fan to drive and none to read, and nothing of these boards has been",
+        "in front of this project. Matched on what the vendor's own installer picks these models by,",
+        "the system product XGS and the system version (88r1, 108Wr1), as os-xgs-npu's models.py names",
+        "them: their planar serial is not known to carry the assembly. Where the board's own version is",
+        "not a bare number this match is not tried on the system's, and the family entry below is taken,",
+        "which drives nothing either. The XGS 118 and 128, the same family with fans, have no entry: no",
+        "reading of their fans exists."
+      ],
+      "match": {
+        "product": "^XGS$",
+        "version": "^(88|108)[Ww]?[Rr][0-9]+$"
+      },
+      "verify": {},
+      "control": false,
+      "control_reason": "These models have no fan: the vendor's datasheet gives them 0 dBA, fanless. Nothing is driven, and the plugin reads and reports what sensors the board has.",
+      "fans": [],
+      "hint": "No fan to drive on this model. Monitoring of what sensors it has works with no table entry at all."
     },
     "sophos-xg-family": {
       "display": "Sophos XG / XGS (model not measured)",

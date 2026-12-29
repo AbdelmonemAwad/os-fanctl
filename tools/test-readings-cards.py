@@ -55,7 +55,7 @@ def sensor(name, kind, celsius, label=''):
 OCTEP = 'dev.octep.0.temperature.'
 # The second XGS 3300 without its expansion module: the coprocessor, the processor and the inlet
 # from the CPLD, the memory module and two port PHYs from os-xgs-npu's driver.
-NO_MODULE = [sensor('cpld.npu_c', 'npu_die', 77.6, 'NPU die'),
+NO_MODULE = [sensor('cpld.npu_c', 'npu_die', 77.6, 'coprocessor'),
              sensor('cpld.cpu_c', 'cpu_board', 64.1, 'processor (board)'),
              sensor(OCTEP + 'switch', 'phy', 61.1, 'switch chip'),
              sensor(OCTEP + 'sfp_phy', 'phy', 63.2, 'F1/F2 PHY'),
@@ -66,6 +66,10 @@ ONE_PHY = [item for item in NO_MODULE if item['name'] != OCTEP + 'switch']
 # The XGS 136, as a machine with four processor cores and the twelve PHYs of the coprocessor's link.
 XGS136 = [sensor('dev.cpu.%d.temperature' % n, 'cpu_core', 58.0 + n) for n in range(4)] + \
          [sensor('npu.phy:%d' % n, 'phy', 40.0 + n) for n in range(1, 13)]
+# An XGS 5500's processor: five readings of its own, given by each of its four host bridges.
+EPYC = [sensor('dev.amdtemp.%d.%s' % (n, leaf), 'cpu_die', celsius) for n in range(4)
+        for leaf, celsius in (('core0.sensor0', 59.5), ('ccd0', 51.6), ('ccd2', 49.1), ('ccd4', 52.0), ('ccd6', 49.0))]
+ONE_DIE = [sensor('dev.amdtemp.0.core0.sensor0', 'cpu_die', 45.6), sensor('cpld.npu_c', 'npu_die', 76.5)]
 TWO_DIMMS = [sensor('dev.jedec_dimm.0.temp', 'dimm', 41.0), sensor('dev.jedec_dimm.1.temp', 'dimm', 43.5),
              sensor('dev.cpu.0.temperature', 'cpu_core', 50.0)]
 
@@ -101,18 +105,31 @@ counts = [
     ('the XGS 136: four cores, twelve PHYs', XGS136, [], {'cpu_core': 4, 'phy': 12}),
     ('two memory modules, one core', TWO_DIMMS, [], {'dimm': 2}),
     ('two cores', XGS136[:2], [], {}),
+    ('a processor of several dies', EPYC, [], {'cpu_die': 20}),
+    ('a processor with one reading of its own', ONE_DIE, [], {}),
 ]
-titles = [('phy', 2), ('dimm', 4), ('cpu_core', 4), ('npu_core', 4)]
+titles = [('phy', 2), ('dimm', 4), ('cpu_core', 4), ('npu_core', 4), ('cpu_die', 20)]
+hot = [('the coprocessor at 76.5 over a processor at 45.6', ONE_DIE, 'cpld.npu_c'),
+       ('a sensor with no reading is not the hottest', [dict(ONE_DIE[1], celsius=None), ONE_DIE[0]],
+        'dev.amdtemp.0.core0.sensor0'),
+       ('no reading at all', [dict(ONE_DIE[0], celsius=None)], None)]
 answers = pagejs.page(
-    ['fc_num', 'fc_fill', 'FOLD', 'fold_counts', 'fold_title'],
+    ['fc_num', 'fc_fill', 'FOLD', 'hottest_now', 'fold_counts', 'fold_title'],
     ['fold_counts(%s, %s)' % (json.dumps(read), json.dumps(constant)) for _, read, constant, _ in counts] +
-    ["fold_title('%s', %d)" % pair for pair in titles])
+    ["fold_title('%s', %d)" % pair for pair in titles] +
+    ['(hottest_now(%s) || {name: null}).name' % json.dumps(read) for _, read, _ in hot])
 for (label, _, _, expect), answer in zip(counts, answers):
     check('page folds %s: %s' % (label, expect or 'nothing'), answer == expect, answer)
 for (pair, expect), answer in zip(zip(titles, ['hottest of 2 port PHYs', 'hottest of 4 memory modules',
-                                               'processor cores (4)', 'coprocessor cores (4)']),
+                                               'processor cores (4)', 'coprocessor cores (4)',
+                                               'hottest of 20 processor readings']),
                                   answers[len(counts):]):
     check('page names the fold of %d %s: %s' % (pair[1], pair[0], expect), answer == expect, answer)
+for (label, _, expect), answer in zip(hot, answers[len(counts) + len(titles):]):
+    check('page, hottest: %s' % label, answer == expect, answer)
+with open(pagejs.PAGE, encoding='utf-8') as handle:
+    check('page: the strip shows the hottest reading now, and not the sensor the record calls hottest',
+          'const hot = hottest_now(((state_doc.temperatures || {}).sensors) || []);' in handle.read())
 
 
 # -- The widget ---------------------------------------------------------------------------------------
@@ -127,6 +144,8 @@ out.with_module = lines(%(with_module)s);
 out.one_phy = lines(%(one_phy)s);
 out.xgs136 = lines(%(xgs136)s);
 out.two_dimms = lines(%(two_dimms)s);
+out.epyc = lines(%(epyc)s);
+out.one_die = lines(%(one_die)s);
 out.ranges = Object.keys(widget._ranges(trend)).sort();
 const rows = (read) => widget._readings({temperatures: {sensors: read}})
     .map((s) => [s.name, widget._sensorRow(s, curve)[1]]);
@@ -140,11 +159,12 @@ out.empty_window = rows(%(no_module)s);
 console.log(JSON.stringify(out));
 ''' % {'trend': json.dumps(TREND), 'no_module': json.dumps(NO_MODULE), 'with_module': json.dumps(WITH_MODULE),
        'one_phy': json.dumps(ONE_PHY), 'xgs136': json.dumps(XGS136), 'two_dimms': json.dumps(TWO_DIMMS),
+       'epyc': json.dumps(EPYC), 'one_die': json.dumps(ONE_DIE),
        'memory': json.dumps(OCTEP + 'memory')}
 out = pagejs.widget(body)
 
 check('widget, no module: the two PHYs one line, the hotter, named the hottest of 2',
-      out['no_module'] == [['NPU die', 'cpld.npu_c'], ['processor (board)', 'cpld.cpu_c'],
+      out['no_module'] == [['coprocessor', 'cpld.npu_c'], ['processor (board)', 'cpld.cpu_c'],
                            ['hottest of 2 port PHYs', OCTEP + 'sfp_phy'],
                            ['coprocessor memory', OCTEP + 'memory'], ['inlet air', 'cpld.inlet_c']],
       out['no_module'])
@@ -159,6 +179,10 @@ check('widget, XGS 136: the cores folded at four, the twelve PHYs at the hottest
       out['xgs136'])
 check('widget, two memory modules: the hotter, named the hottest of 2',
       ['hottest of 2 memory modules', 'dev.jedec_dimm.1.temp'] in out['two_dimms'], out['two_dimms'])
+check('widget, a processor of several dies: one line, the hottest of 20',
+      out['epyc'] == [['hottest of 20 processor readings', 'dev.amdtemp.0.core0.sensor0']], out['epyc'])
+check('widget, one reading of the processor: its own line',
+      [name for _, name in out['one_die']] == ['cpld.npu_c', 'dev.amdtemp.0.core0.sensor0'], out['one_die'])
 check('widget reads the record\'s temperatures and nothing else of it',
       out['ranges'] == sorted(['cpld.npu_c', OCTEP + 'memory', OCTEP + 'sfp_phy', OCTEP + 'switch']),
       out['ranges'])

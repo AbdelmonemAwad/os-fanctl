@@ -85,6 +85,11 @@ FIELDS = {
                'serial': 'AMDA0208-0001', 'board': 'XGS 05'},
     'xgs126': {'maker': 'Sophos', 'product': 'XGS', 'version': '126r1',
                'serial': 'AMDA0201-0001', 'board': 'XGS 08'},
+    # the fanless TOPAZ desktops, by the system version their installer picks them by (2026-12-02),
+    # and the 118, of the same family with fans, which has no entry
+    'xgs88': {'maker': 'Sophos', 'product': 'XGS', 'version': '88r1', 'serial': '', 'board': 'XGS 88r1'},
+    'xgs108w': {'maker': 'Sophos', 'product': 'XGS', 'version': '108Wr1', 'serial': '', 'board': 'XGS 108Wr1'},
+    'xgs118': {'maker': 'Sophos', 'product': 'XGS', 'version': '118r1', 'serial': '', 'board': 'XGS 118r1'},
     'other': {'maker': 'HP', 'product': '8A51', 'version': 'KBC', 'serial': '', 'board': ''},
 }
 
@@ -196,7 +201,8 @@ check('settings: no FanCtl node at all is as shipped',
 # 2. The model each machine matches, from the real fans.json.
 for machine, expect in (('xgs136', 'sophos-xgs-136'), ('xgs3300', 'sophos-xgs-3300'),
                         ('xg330', 'sophos-xg-330r2'), ('xgs116', 'xgs-116'),
-                        ('xgs126', 'sophos-xg-family'),
+                        ('xgs126', 'sophos-xg-family'), ('xgs88', 'xgs-88-108'), ('xgs108w', 'xgs-88-108'),
+                        ('xgs118', 'sophos-xg-family'),
                         ('other', 'generic')):
     check('match: %s -> %s' % (machine, expect), entry_for(machine)[0] == expect)
 

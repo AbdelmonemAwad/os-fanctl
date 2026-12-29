@@ -438,7 +438,11 @@ def _shielded(what, function, *args, **kwargs):
 # Reading, cheaply
 # ---------------------------------------------------------------------------
 
-def _run(args):
+# How long the loop is held up for the load, which only the record wants (read_values()).
+LOOP_SECONDS = 3
+
+
+def _run(args, timeout=10):
     """Whatever the command printed, whatever it exited with.
 
     The exit status is discarded on purpose and it is the same reason
@@ -446,10 +450,18 @@ def _run(args):
     is unknown while still printing every one that exists, and a machine with
     no pchtherm or no nvme is the ordinary case. Throwing the output away on a
     non-zero exit would mean one absent sensor took every present one with it.
+
+    Started by sensors.run(), whose timeout holds for a command that stands in
+    the kernel too; by subprocess alone where sensors.py is not there, as in
+    stats_parse().
     """
     try:
-        done = subprocess.run(args, capture_output=True, text=True, timeout=10)
-        return done.stdout or ''
+        from sensors import run
+    except ImportError:
+        def run(args, timeout):
+            return subprocess.run(args, capture_output=True, text=True, errors='replace', timeout=timeout)
+    try:
+        return run(args, timeout).stdout or ''
     except (OSError, subprocess.SubprocessError):
         return ''
 
@@ -470,7 +482,7 @@ def discover_leaves():
     return sorted(names)
 
 
-def read_values(leaves, extra=()):
+def read_values(leaves, extra=(), timeout=10):
     """The named leaves and kern.cp_times, in ONE sysctl call.
 
     One call, because a second process launch costs more than everything this
@@ -481,7 +493,7 @@ def read_values(leaves, extra=()):
     """
     wanted = list(leaves) + list(extra) + ['kern.cp_times']
     values = {}
-    for line in _run([SYSCTL, '-e'] + wanted).splitlines():
+    for line in _run([SYSCTL, '-e'] + wanted, timeout).splitlines():
         name, _, value = line.partition('=')
         name = name.strip()
         if name:
@@ -1261,7 +1273,7 @@ def _sample(reading=None, fans=None, now=None, source='cron'):
         # sensors.read() is asked to carry the counter itself.
         reading = from_sensors_document(reading, cache)
         percent, counters = busy_percent(cache.get('cp_times'),
-                                         read_values([], ()).get('kern.cp_times'))
+                                         read_values([], (), LOOP_SECONDS).get('kern.cp_times'))
         if counters is not None:
             cache['cp_times'] = counters
         reading['busy'] = percent

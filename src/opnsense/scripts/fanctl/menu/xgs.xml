@@ -18,7 +18,7 @@
         The section's name and attributes are os-xgs-npu's own, so the two files make one section.
         place-menu.sh chooses between this file and own.xml.
     -->
-    <XGS VisibleName="XGS" cssClass="fa fa-microchip fa-fw" order="35">
+    <XGS VisibleName="XGS" cssClass="fa fa-microchip" order="35">
         <FanCtl order="51" VisibleName="Fan Control" cssClass="fa fa-fan fa-fw" url="/ui/fanctl"/>
     </XGS>
 </menu>

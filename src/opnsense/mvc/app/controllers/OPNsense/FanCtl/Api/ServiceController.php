@@ -113,8 +113,8 @@ class ServiceController extends ApiMutableServiceControllerBase
     }
 
     /**
-     * Every one of these actions answers in JSON, and a script that could not run answers with
-     * nothing at all. Saying so in the shape the page already understands is better than letting
+     * The actions read here answer in JSON, and a script that could not run answers with nothing
+     * at all. Saying so in the shape the page already understands is better than letting
      * it decide for itself what an empty string meant - and on this page an unexplained blank is
      * worse than elsewhere, because the reader is trying to find out what is happening to their
      * fans.
@@ -148,7 +148,64 @@ class ServiceController extends ApiMutableServiceControllerBase
      */
     public function stateAction()
     {
-        return $this->response($this->run('state'));
+        $state = $this->response($this->run('state'));
+        if (is_array($state['temperatures']['sensors'] ?? null)) {
+            $state['temperatures']['sensors'] = $this->named($state['temperatures']['sensors']);
+        }
+        if (is_array($state['fans'] ?? null)) {
+            $state['fans'] = $this->named($state['fans']);
+        }
+        return $state;
+    }
+
+    /**
+     * The names sensors.py and fans.json give a sensor or a fan, in the language of the GUI: the page and the
+     * dashboard's widget print a label as it comes, and an Arabic page had its cards named in English. A name the
+     * hardware gave - a board's own channel - is not here and stays as it is.
+     */
+    private function named($list)
+    {
+        $names = [
+            'coprocessor' => gettext('coprocessor'),
+            'coprocessor memory' => gettext('coprocessor memory'),
+            'processor (amdtemp)' => gettext('processor (amdtemp)'),
+            'processor (board)' => gettext('processor (board)'),
+            'chipset' => gettext('chipset'),
+            'inlet air' => gettext('inlet air'),
+            'switch chip' => gettext('switch chip'),
+            'F1/F2 PHY' => gettext('F1/F2 PHY'),
+            'module PHY' => gettext('module PHY'),
+            'CPU fan' => gettext('CPU fan'),
+            'chassis fan' => gettext('chassis fan'),
+        ];
+        $numbered = [
+            '/^core ([0-9]+)$/' => gettext('core {n}'),
+            '/^processor die ([0-9]+)$/' => gettext('processor die {n}'),
+            '/^coprocessor core ([0-9]+)$/' => gettext('coprocessor core {n}'),
+            '/^coprocessor die (CP[0-9]+)$/' => gettext('coprocessor die {n}'),
+            '/^Port([0-9]+) PHY$/' => gettext('Port{n} PHY'),
+            '/^memory ([0-9]+)$/' => gettext('memory module {n}'),
+            '/^ACPI zone ([0-9]+)$/' => gettext('board zone {n}'),
+            '/^drive ([A-Za-z0-9]+)$/' => gettext('drive {n}'),
+            '/^fan ([0-9]+)$/' => gettext('fan {n}'),
+        ];
+        foreach ($list as $at => $entry) {
+            $label = $entry['label'] ?? null;
+            if (!is_string($label)) {
+                continue;
+            }
+            if (isset($names[$label])) {
+                $list[$at]['label'] = $names[$label];
+                continue;
+            }
+            foreach ($numbered as $shape => $name) {
+                if (preg_match($shape, $label, $found)) {
+                    $list[$at]['label'] = str_replace('{n}', $found[1], $name);
+                    break;
+                }
+            }
+        }
+        return $list;
     }
 
     /**
@@ -192,13 +249,21 @@ class ServiceController extends ApiMutableServiceControllerBase
      * not by the hardware matching the table: it writes back what was captured before this plugin
      * touched the chip, it does nothing at all when this plugin was never driving anything, and
      * it is the one button on this page that must work when everything else has gone wrong.
+     *
+     * Not the script's JSON: the action is one that reports only how it ended, so that a hand-back
+     * that failed cannot be read past (actions_fanctl.conf), and configd answers "OK" or
+     * "Error (N)" for those. An empty answer is configd's own absence.
      */
     public function restoreAction()
     {
         if (!$this->request->isPost()) {
             return ['status' => 'failed'];
         }
-        return $this->response($this->run('restore'));
+        $ended = trim((string)$this->run('restore'));
+        if ($ended === '') {
+            return $this->response($ended);
+        }
+        return ['status' => $ended === 'OK' ? 'ok' : 'failed'];
     }
 
     /**

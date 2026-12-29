@@ -12,11 +12,14 @@
 
   - A command of sensors.py holds its caller no longer than its time and KILLED_SECONDS: one that ends when it
     is killed, one that has started others, and one that cannot be killed, which is not started a second time
-    beside itself. A reading with a limit (read()'s `within`) keeps the sum of them under it.
+    beside itself. A reading with a limit (read()'s `within`) keeps the sum of them under it. The chip's helper
+    and the record's load are started the same way.
   - A driver that does not answer takes no temperature but its own with it.
   - The coprocessor asked over its link: waited for by a page, left out beside the control loop, its answer
     taken when it has come, given up after NPU_PROBE_SECONDS, never asked twice at once.
-  - What the readings of one cycle may take adds up to less than what the watchdog waits for the loop.
+  - A whole cycle of the loop in which every program stands in the kernel ends before the watchdog's time is
+    over, and the loop goes on. Where the watchdog does end the service, a program that stands does not keep it
+    from handing the fans back, nor from ending.
   - After the watchdog's stop, and after no other, the service is started again after 5, 10 and 20 minutes;
     then it stays stopped. Not against a stop that was asked for, the settings, a hand-back that failed, or in
     another boot.
@@ -26,7 +29,9 @@ directories of the test's own. Nothing here runs on a firewall.
 
     python3 tools/test-cycle-limits.py"""
 
+import ast
 import inspect
+import json
 import os
 import pathlib
 import re
@@ -38,9 +43,11 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / 'src' / 'opnsense' / 'scripts' / 'fanctl'
+os.environ['SELFCHECK_RECORD'] = ''     # nothing switched off by the self-check, wherever this runs
 sys.path.insert(0, str(SCRIPTS))
 import chip                                     # noqa: E402
 import fanctl                                   # noqa: E402
+import history                                  # noqa: E402
 import sensors                                  # noqa: E402
 
 failures = []
@@ -118,9 +125,32 @@ try:
     Unkillable.started[0].over = True
     sensors._run(['/sbin/sysctl', '-e', 'a'], timeout=0.1)
     check('and the same one once it is gone', [p.args[-1] for p in Unkillable.started] == ['a', 'b', 'a'])
+    helper = chip.Chip(SHELL)
+    helper.timeout, refusal = 0.3, None
+    began = time.monotonic()
+    try:
+        helper.status()
+    except chip.ChipError as failure:
+        refusal = failure
+    took = time.monotonic() - began
+    check('the chip\'s helper is one of them: the answer is that it did not exit', refusal is not None and
+          refusal.code == 10 and 0.4 < took < 1.5, '%.2f s, %s' % (took, refusal))
+    values, took = timed(history.read_values, [], (), 0.3)
+    check('and so is what the record asks for', values == {} and 0.4 < took < 1.5, '%.2f s' % took)
 finally:
     sensors.subprocess.Popen = real_popen
     sensors._stuck[:] = []
+
+said = sensors.run([SHELL, '-c', "printf 'smbios.planar.serial=\"A\\351B\"\\n'; exit 4"], timeout=10)
+check('run(): the exit status with what was said, and a byte that is not UTF-8 stops nothing',
+      said.returncode == 4 and said.stdout.startswith('smbios.planar.serial="A') and said.stdout.endswith('B"\n'),
+      ascii(said.stdout))
+started, fanctl._smbios = [], {}
+real_ran, sensors.run = sensors.run, lambda args, timeout=10: started.append(args) or subprocess.CompletedProcess(
+    args, 0, 'smbios.system.product="XGS"\n', '')
+check('the machine\'s name is asked for once in the life of the process',
+      fanctl.smbios()['product'] == 'XGS' and fanctl.smbios()['product'] == 'XGS' and started == [['/bin/kenv']], started)
+sensors.run, fanctl._smbios = real_ran, {}
 
 # 2. A reading and its time: everything it asks sleeps.
 asked = []
@@ -182,8 +212,9 @@ with open(link, 'w', encoding='utf-8', newline='\n') as handle:
     handle.write('#!/bin/sh\n[ "$1" = ssh ] || exit 1\necho x >> %s\nsleep $(cat %s)\n'
                  'echo zone ap-thermal-ic $(cat %s.t)\n' % (count, delay, delay))
 os.chmod(link, 0o755)
-ASKS = '/sbin/ifconfig mvmgmt0 '
-check('the link is asked for first', sensors.NPU_ASK.startswith(ASKS))
+ASKS = '/sbin/ifconfig -n mvmgmt0 '
+check('the link is asked for first, and without a look through the kernel\'s modules, which waits for one that is '
+      'being unloaded', sensors.NPU_ASK.startswith(ASKS))
 sensors.NPU_ASK = sensors.NPU_ASK.replace(ASKS, 'test -e %s ' % up)
 sensors.NPU_LINK, sensors.NPU_LOOP_SECONDS, sensors.NPU_PROBE_SECONDS = link, 0.3, 1.5
 
@@ -267,17 +298,147 @@ sensors.NPU_LINK = os.path.join(WORK, 'none')
 due()
 check('no link script: nothing', ask()[0] == [] and ask(5)[0] == [])
 
-# 5. The sum. One cycle reads the temperatures and the chip, and once a minute the chip's own inputs beside it;
-#    without the helper the two tachometer readings are in the chip's place.
-waits = fanctl.READ_SECONDS + 1.0 + 2 * (chip.TIMEOUT + 1.0)
-check('what the readings of a cycle may take adds up to less than the watchdog waits', waits < fanctl.WATCHDOG_MIN,
-      '%.0f of %.0f s' % (waits, fanctl.WATCHDOG_MIN))
+# 5. The loop itself, two cycles of it, with a program behind every question it can ask and all of them standing in
+#    the kernel: in a process of its own, whose clock is moved on by what is waited for. On a machine with a fan chip
+#    the helper is one of them; on one with none it says so at once, and the kernel's tachometers and the board's own
+#    are asked in its place.
+PROGRAMS = """
+import json, os, subprocess, sys, time
+import xml.etree.ElementTree as ET
+sys.path.insert(0, %(scripts)r)
+import chip, fanctl, history, sensors
+WORK = %(work)r
+
+
+class Clock(object):
+    now = 5000.0
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+    def monotonic(self):
+        return self.now
+
+    def time(self):
+        return 1.8e9 + self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+class Program(object):
+    # Any program. It stands in the kernel, and then the time a wait for it is given is what the wait takes, or it
+    # has answered, where a word of its command is in `answers`: {word: (exit status, what it said)}.
+    pid, started, answers = 2 ** 30, [], %(answers)r
+
+    def __init__(self, args, **_kwargs):
+        self.args, self.returncode, self.said = list(args), None, ''
+        self.stdin, self.stdout, self.stderr = None, open(os.devnull), open(os.devnull)
+        Program.started.append(' '.join(self.args))
+        for word in self.answers:
+            if any(word in part for part in self.args):
+                self.returncode, self.said = self.answers[word]
+
+    def communicate(self, input=None, timeout=None):
+        self.wait(timeout)
+        return self.said, ''
+
+    def wait(self, timeout=None):
+        if self.returncode is None:
+            if timeout is None:
+                print('waited for without a limit: ' + ' '.join(self.args), flush=True)
+                os._exit(3)
+            clock.now += timeout
+            raise subprocess.TimeoutExpired(self.args, timeout)
+        return self.returncode
+
+    def poll(self):
+        return self.returncode
+
+    def kill(self):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.wait()
+
+
+clock, helper = Clock(), os.path.join(WORK, 'fanctl-io')
+fanctl.time = history.time = sensors.time = clock
+subprocess.Popen = Program
+there = os.access
+os.access = lambda path, mode: path == helper or path.startswith('/usr/local/') or there(path, mode)
+for name in ('RUN_DIR', 'LOG_DIR', 'STATE_DIR'):
+    setattr(fanctl, name, WORK)
+for name in ('LOG', 'LOCK', 'BASELINE', 'MEASURED', 'STATUS', 'HELD', 'INCIDENT', 'WATCHED'):
+    setattr(fanctl, name, os.path.join(WORK, name.lower() + '.json'))
+history.STATE_DIR = WORK
+chip.Chip.__init__.__defaults__ = (helper,)
+chip.read_path.__defaults__ = (helper, False)
+"""
+ALL_STAND = PROGRAMS + """
+options = fanctl.settings(ET.fromstring(
+    '<opnsense><OPNsense><FanCtl><general><enabled>1</enabled><mode>curve</mode><channels>SYSFAN</channels>'
+    '<interval>5</interval></general></FanCtl></OPNsense></opnsense>'))
+fanctl.settings = lambda root=None: options
+fanctl.log = lambda message, level=None: None
+took = []
+
+
+def cycle(_interval, began):
+    took.append(clock.now - began)
+    fanctl._stopping = len(took) == 2
+
+
+fanctl._sleep = cycle
+status = fanctl.daemon()
+print(json.dumps({'status': status, 'took': took, 'started': Program.started,
+                  'waits': fanctl.watchdog_seconds(options)}), flush=True)
+os._exit(0)
+"""
+
+
+def with_programs(name, script, **answers):
+    """What a script did in a process of its own, where every program stands but the ones that are given an answer."""
+    work = os.path.join(WORK, name)
+    os.mkdir(work)
+    ran = subprocess.run([sys.executable, '-B', '-u', '-c', script % {
+        'scripts': str(SCRIPTS), 'work': work, 'answers': answers}], capture_output=True, text=True, timeout=60)
+    return work, ran.returncode, ran.stdout + ran.stderr
+
+
+NO_CHIP = (2, '{"ok": false, "code": 2, "error": "no Super I/O device answered"}')
+for machine, answers in (('a fan chip', {}), ('no fan chip', {'fanctl-io': NO_CHIP})):
+    work, status, said = with_programs('all-%d' % len(answers), ALL_STAND, **answers)
+    told = json.loads(said) if status == 0 else {'took': [99, 99], 'waits': 0, 'started': []}
+    check('%s, and every program of the loop stands: none is waited for without a limit, and the loop goes on'
+          % machine, status == 0 and told['status'] == 0, '' if status == 0 else said[-300:])
+    check('one cycle of it takes less than the watchdog waits', told['waits'] == fanctl.WATCHDOG_MIN and
+          0 < told['took'][0] < told['waits'], '%.0f of %.0f s' % (told['took'][0], told['waits']))
+    others = [command for command in told['started'] if not (answers and 'fanctl-io' in command)]
+    check('none is started again beside itself, and the next cycle is not held', others and
+          len(others) == len(set(others)) and told['took'][1] < 1, '%.0f s' % told['took'][1])
 source = inspect.getsource(fanctl.daemon)
 check('the loop gives its reading that limit', 'sensors.read(within=READ_SECONDS)' in source)
 check('and lets go of the coprocessor when it stops', source.rstrip().find('sensors.let_go()') > source.find('finally:') > 0)
 for function in (fanctl.cpld_tach, fanctl.sysctl_tach):
     text = inspect.getsource(function)
     check('%s() is held by its time as well' % function.__name__, 'sensors._run(' in text and 'subprocess' not in text)
+
+# And no other way to start a program is left in the files the loop is made of, but for the start of the service itself
+# and the question over the link, which is waited for by its own rule.
+started_in = []
+for module in (chip, fanctl, history, sensors):
+    for function in ast.walk(ast.parse(inspect.getsource(module))):
+        if isinstance(function, ast.FunctionDef) and any(
+                isinstance(node, ast.Attribute) and node.attr in ('run', 'Popen', 'check_output', 'call') and
+                getattr(node.value, 'id', '') == 'subprocess' for node in ast.walk(function)):
+            started_in.append('%s.%s' % (module.__name__, function.name))
+check('every other program is started by sensors.run()', sorted(set(started_in)) == [
+    'fanctl.start', 'fanctl.start_again', 'history._run', 'history.run', 'sensors._npu_ask', 'sensors.run'],
+      sorted(set(started_in)))
 
 # 6. The watchdog's stop, in a process of its own: a loop that stands still.
 STANDS = '''
@@ -337,6 +498,26 @@ check('the second stop counts on from the first start', record and record['start
 status, said, record = stands_still('fourth', starts=3)
 check('after the last start nothing more is promised', record and record['starts'] == 3 and
       'started again' not in said, said.strip())
+
+# What the hand-back itself starts can stand as well: pgrep, which it asks what is still running, and the helper.
+HANDS_BACK = PROGRAMS + """
+fanctl.log = lambda message, level=None: print(message)
+fanctl.mark_held(['SYSFAN'])
+with fanctl.Watchdog(fanctl.Hardware(), 0.3):
+    time.sleep(20)
+"""
+RELEASED = (0, '{"ok": true, "code": 0, "command": "release"}')
+CHIP = (0, json.dumps({'ok': True, 'code': 0, 'command': 'status', 'chip': {'name': 'NCT6779D'},
+                       'channels': [{'channel': 1, 'rpm': 1300, 'mode': 4, 'duty_pct': 20}]}))
+work, status, said = with_programs('pgrep-stands', HANDS_BACK, release=RELEASED, status=CHIP)
+check('pgrep stands: the fan is handed back all the same, and the service ends', status == 70 and
+      'restored on SYSFAN' in said and 'started again' in said and
+      not os.path.exists(os.path.join(work, 'held.json')), said.strip())
+work, status, said = with_programs('helper-stands', HANDS_BACK, status=CHIP)
+check('the helper stands: the service ends, says it and names the fan for the next hand-back', status == 70 and
+      'could NOT be handed back' in said and 'started again' not in said and
+      (fanctl.read_json(os.path.join(work, 'held.json')) or {}).get('channels') == ['SYSFAN'] and
+      os.path.exists(os.path.join(work, 'incident.json')), said.strip()[-300:])
 
 # 7. Started again, or not.
 for name in ('RUN_DIR', 'LOG_DIR', 'STATE_DIR'):

@@ -26,10 +26,13 @@ fi
 # And asked again directly, because the stop above may have found nothing running while the
 # state files say a duty is still held - which is exactly what a machine looks like after a
 # daemon was killed. It costs nothing when there is nothing to hand back.
+FANS="the fans are back under hardware control"
 if [ -x /usr/local/opnsense/scripts/fanctl/fanctl.py ]; then
-    /usr/local/opnsense/scripts/fanctl/fanctl.py restore > /dev/null 2>&1 ||
+    if ! /usr/local/opnsense/scripts/fanctl/fanctl.py restore > /dev/null 2>&1; then
+        FANS="the fans are NOT back under hardware control until the power has been off"
         echo "the fans could NOT be handed back to the hardware: power the appliance off" \
              "and on to return them to firmware control"
+    fi
 fi
 
 # selfcheck: begin - written by os-xgs-npu's tools/selfcheck/generate.py from selfcheck.json
@@ -41,6 +44,12 @@ rm -f /usr/local/etc/rc.syshook.d/start/50-fanctl-selfcheck \
     /usr/local/etc/rc.syshook.d/update/50-fanctl-selfcheck \
     /usr/local/etc/cron.d/fanctl-selfcheck \
     /usr/local/opnsense/mvc/app/library/OPNsense/System/Status/FanCtlSelfCheckStatus.php
+# pkg keeps a file it finds in the place of one of its own as <name>.pkgsave, and cron and OPNsense's hooks run
+# whatever lies in their folders: such a copy of a file of the plugin's is taken away.
+rm -f /usr/local/etc/cron.d/fanctl.pkgsave \
+    /usr/local/etc/cron.d/fanctl-selfcheck.pkgsave \
+    /usr/local/etc/rc.syshook.d/start/50-fanctl-selfcheck.pkgsave \
+    /usr/local/etc/rc.syshook.d/update/50-fanctl-selfcheck.pkgsave
 # selfcheck: end
 # its record too, so that a later install looks for itself and holds nothing off from before
 rm -rf /var/db/os-fanctl
@@ -127,5 +136,5 @@ configctl webgui restart > /dev/null 2>&1 || true
 
 # the GUI strings merged into the gettext catalogues are left where they are: they are only
 # ever read by msgid, and the next core update replaces those catalogues anyway
-echo "Fan Control removed; the fans are back under hardware control, and the settings in"
+echo "Fan Control removed; ${FANS}, and the settings in"
 echo "config.xml and the measurements in /var/db/fanctl are kept"

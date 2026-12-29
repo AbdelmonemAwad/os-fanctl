@@ -28,6 +28,14 @@
 # record that says so. The bracket keeps the pattern from matching a shell that carries this text.
 /bin/pkill -f '/usr/local/opnsense/scripts/[f]anctl/selfcheck' 2> /dev/null || true
 
+# A release installed over this package brought files pkg does not know of, a hook or a line in cron among
+# them. install/copy-files.sh keeps the list of what it laid down: what pkg left of it goes too.
+if [ -f /usr/local/share/os-fanctl/files ]; then
+	while IFS= read -r FILE; do
+		rm -f "/usr/local/${FILE}" "/usr/local/${FILE}.pkgsave"
+	done < /usr/local/share/os-fanctl/files
+fi
+
 # The pidfiles and the chip lock, in case the controller had to be killed and daemon(8) never
 # got round to removing them. /etc/rc.d/cleanvar empties /var/run at every boot, which is
 # exactly why these are easy to forget: a firewall that is not rebooted keeps them for months.
@@ -35,6 +43,17 @@ rm -rf /var/run/fanctl
 
 # The self-check's record, so that a later install looks for itself and holds nothing off from before.
 rm -rf /var/db/os-fanctl
+
+# And what the self-update keeps, which it writes outside pkg: its lock from the first check on, and what it
+# installed where it took a release over this package. Left there, os-xgs-npu takes the plugin for one whose
+# install failed, and installs it again with its next update.
+rm -rf /usr/local/share/os-fanctl
+
+# What was made here is not the package's either: what Python compiled beside the scripts, the port helper that
+# post-install.sh built, and what the compiler left beside its source. A helper left there would be the one a
+# later install of the package goes on using.
+rm -rf /usr/local/opnsense/scripts/fanctl/__pycache__ /usr/local/opnsense/scripts/fanctl/fanctl-io \
+    /usr/local/fanctl-io
 
 # Take the plugin back out of config.xml's system/firmware/plugins. Left in, it would be a
 # plugin OPNsense believes it is managing and cannot find, and that list is what a plugin

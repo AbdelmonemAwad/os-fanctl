@@ -55,6 +55,12 @@ jobs:
       - name: self-update.py takes a release only as signed
         run: python3 tools/test-self-update.py
 
+      # And how install/install.sh lays a release down: install/copy-files.sh, each file whole, and none of them
+      # where the disk has no room for all; the release keys the release holds and no other; and configd restarted
+      # though another plugin's install restarts it at that moment.
+      - name: A release's files laid down whole or not at all
+        run: python3 tools/test-copy-files.py
+
   sensor-groups:
     name: sensor groups
     runs-on: ubuntu-latest
@@ -102,6 +108,22 @@ jobs:
       # sleep, a stand-in for one that cannot be killed and for the link's script.
       - name: A coprocessor that is away does not stop the service, and it comes back
         run: python3 tools/test-cycle-limits.py
+
+      # A fan the plugin wrote to is given back whoever asks for it: the page's button beside a running
+      # controller, a hand-back that failed and is tried again, a floor test cut short. The controller
+      # itself, on a stand-in for the port helper whose chip is a file.
+      - name: A fan that was driven is handed back
+        run: python3 tools/test-handback.py
+
+      # What configd says of a hand-back and what the controller makes of it, in the runner's PHP; and a
+      # duty typed into the Hardware tab, which is drawn again twice a minute, in the runner's node.
+      - name: The page's buttons, and what is typed into it
+        run: python3 tools/test-page-buttons.py
+
+      # Each script that reads config.xml, while OPNsense saves it: the file is emptied first and written
+      # when the new text is built, and what it says is waited for, not taken for the defaults.
+      - name: The configuration read while it is saved
+        run: python3 tools/test-config-read.py
 
       # install.sh and the package's post-install, run in a temporary root: neither starts the
       # controller, and each says what becomes of the fans by the settings this machine has.
