@@ -47,6 +47,40 @@ and what is wanted in it is a measurement rather than a datasheet.
 Plugin Changelog
 ================
 
+1.1.15
+
+* The button "Hand them back now" says what happened. It said each time
+  that it had not worked and that the appliance had to be powered off
+  and on, with the fans back already
+* Fans handed back beside the running service, from the page or with
+  service fanctl restore, stay with the hardware for a minute, and the
+  page and the log say so. The service took them again within ten
+  seconds, and after its stop the fan stayed for good at the duty last
+  written to it
+* No program the service starts can hold its control loop up. The
+  question about the coprocessor's link stood for as long as the
+  coprocessor's driver was being unloaded, 37 seconds on an XGS 136; it
+  is answered in under two now
+* The page's look at the chip and the service no longer get in each
+  other's way. A duty that was refused for it ended the service, and
+  nothing started it again
+* A hand-back that failed is tried again every 30 seconds, whatever the
+  reason for it was
+* The card Hottest names the hottest reading of that second. A processor
+  whose driver gives a reading once for each of its dies is one card.
+  The sensors and the fans have their names in the language of the page
+* The XGS 88, 88w, 108 and 108w are named: no fan, and nothing to drive
+* A service that holds a fan or follows a curve goes on with the code of
+  before until it is restarted, from the page or by a boot. The
+  installer says so
+* An install or an update that stops in the middle leaves the version
+  before in place and running: each file is laid down whole, by a
+  rename. The package's removal takes what a later release brought too
+* A configuration OPNsense is just saving is waited for, five seconds at
+  most: it was read as an empty one
+* The self-check looks again where its own record is damaged, and says
+  so where the disk is full
+
 1.1.14
 
 * On an XGS appliance the fan-control service no longer stops while the
