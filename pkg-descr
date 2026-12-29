@@ -47,6 +47,10 @@ and what is wanted in it is a measurement rather than a datasheet.
 Plugin Changelog
 ================
 
+1.1.15
+
+* The fans go back whoever asks, and no program holds the control loop
+
 1.1.14
 
 * On an XGS appliance the fan-control service no longer stops while the
