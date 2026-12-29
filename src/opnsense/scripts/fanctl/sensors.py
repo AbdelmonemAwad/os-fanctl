@@ -515,7 +515,7 @@ def _label(name, kind):
     """
     parts = name.split('.')
     if name.startswith('dev.octep.') and name.endswith('.temperature.npu'):
-        return 'NPU die (driver copy)'
+        return 'coprocessor (driver copy)'
     if name.startswith('dev.octep.') and name.endswith('.temperature.inlet'):
         return 'inlet air (driver copy)'
     if name.startswith('dev.octep.') and name.endswith('.temperature.memory'):
@@ -527,7 +527,11 @@ def _label(name, kind):
     if name.startswith('dev.octep.') and name.endswith('.temperature.module_phy'):
         return 'module PHY'
     if name.startswith('dev.npuep.') and name.endswith('.temperature'):
-        return 'NPU SoC (driver copy)'
+        return 'coprocessor (driver copy)'
+    if name.startswith('dev.amdtemp.') and parts[-1].startswith('ccd'):
+        # A processor made of several dies has a reading for each, and an EPYC gives them once for
+        # each of its four host bridges: twenty cards under one name on an XGS 5500.
+        return 'processor die %s' % parts[-1][len('ccd'):]
     if name.startswith('dev.amdtemp.') and len(parts) >= 3:
         # core0.sensor0 is the processor's own reading on these Ryzen boards, not one core's;
         # the name was the whole sysctl, on the page's hottest card too.
@@ -582,7 +586,8 @@ def _is_candidate(name):
 # process when it next comes back from the kernel and not before, and a question about the coprocessor of
 # an XGS appliance can stand in the kernel for as long as its driver takes: the control loop stood there
 # for a minute on 2026-12-26 with the coprocessor away, and the watchdog ended the service (#84).
-# subprocess.run() waits for the process it killed without a limit, so a timeout given to it is not one.
+# subprocess.run() waits for the process it killed without a limit, so a timeout given to it is not one:
+# run() below has one.
 KILLED_SECONDS = 1.0
 
 # The commands that were killed and have not ended, [(args, the process)]. One of these is not started a
@@ -607,6 +612,33 @@ def _end(child):
     return True
 
 
+def run(args, timeout=10):
+    """subprocess.run(args, capture_output=True, text=True, timeout=timeout), with a timeout that is one.
+
+    TimeoutExpired comes KILLED_SECONDS after `timeout` at the latest, whatever the command is waiting
+    for, and at once where the same command was given up before and has not ended (_stuck). Every program
+    the control loop starts is started here - the chip's helper with them, chip.py - and what the loop's
+    watchdog runs while it hands the fans back: a wait without an end there would keep the fans at the
+    last duty written. A byte that is not UTF-8 is a mark in the text, and not an error.
+    """
+    args = list(args)
+    _stuck[:] = [(was, child) for was, child in _stuck if child.poll() is None]
+    if any(was == args for was, _child in _stuck):
+        raise subprocess.TimeoutExpired(args, 0)
+    child = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                             errors='replace', start_new_session=True)
+    try:
+        said, complained = child.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        if not _end(child):
+            _stuck.append((args, child))
+        raise
+    finally:
+        child.stdout.close()
+        child.stderr.close()
+    return subprocess.CompletedProcess(args, child.returncode, said, complained)
+
+
 def _run(args, timeout=10):
     """Run a command and return whatever it managed to print on stdout.
 
@@ -623,32 +655,17 @@ def _run(args, timeout=10):
     sensor take every present one with it, and a fan controller with no
     temperatures fails safe and does nothing at all.
 
-    `timeout` holds whatever the command is waiting for, KILLED_SECONDS after it
-    at the latest, and no command goes past the end of the reading it is part of
-    (_until).
+    `timeout` holds as run() says, and no command goes past the end of the reading
+    it is part of (_until).
     """
-    args = list(args)
-    _stuck[:] = [(was, child) for was, child in _stuck if child.poll() is None]
-    if any(was == args for was, _child in _stuck):
-        return ''
     if _until is not None:
         timeout = min(timeout, _until - time.monotonic())
         if timeout <= 0:
             return ''
     try:
-        child = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                                 start_new_session=True)
-    except OSError:
+        return run(args, timeout).stdout or ''
+    except (OSError, subprocess.TimeoutExpired):
         return ''
-    try:
-        return child.communicate(timeout=timeout)[0] or ''
-    except subprocess.TimeoutExpired:
-        if not _end(child):
-            _stuck.append((args, child))
-        return ''
-    finally:
-        child.stdout.close()
-        child.stderr.close()
 
 
 def _sysctl_formats():
@@ -1328,7 +1345,7 @@ def _superio_label(name):
     return 'hardware monitor pin %s' % name
 
 
-def read_superio(chip=None):
+def read_superio(chip=None, seconds=None):
     """The hardware monitor's own temperature inputs, through chip.py.
 
     Returns (entries, reason). The entries have the same shape as every other
@@ -1351,6 +1368,9 @@ def read_superio(chip=None):
     exception at three in the morning, and a fan controller that loses its
     temperatures fails safe by handing the fans back - which on this appliance
     means 20 percent.
+
+    `seconds` is what the helper is given for it, chip.py's own time where the
+    caller does not say: the control loop asks only for the page, and says less.
 
     ONE SENSOR PER SOURCE, NOT ONE PER REGISTER, and that is the only
     reshaping this function does. The chip mirrors one pin into several
@@ -1375,6 +1395,8 @@ def read_superio(chip=None):
 
     try:
         handle = chip or chip_module.Chip()
+        if seconds is not None:
+            handle.timeout = seconds
         if not handle.installed():
             return [], 'no-helper'
         answer = getattr(handle, HELPER_TEMP_METHOD)()
@@ -1601,7 +1623,7 @@ def read_cpld():
         return entries
     for key, label, group, kind, attached, limit in (
             ('cpu_c', 'processor (board)', 'cpu', 'cpu_board', 'cpu_die', 95.0),
-            ('npu_c', 'NPU die', 'npu', 'npu_die', 'coprocessor_die', 100.0),
+            ('npu_c', 'coprocessor', 'npu', 'npu_die', 'coprocessor_die', 100.0),
             ('inlet_c', 'inlet air', 'inlet', 'ambient', 'chassis_inlet', 45.0)):
         celsius = values.get(key)
         if not isinstance(celsius, (int, float)):
@@ -1638,7 +1660,9 @@ NPU_PROBE_SECONDS = 25
 # How much of that a reading with a limit of its own waits (read()'s `within`, the control loop's). A
 # coprocessor that is there has answered by then: in 0.3 to 0.7 s on the same appliance.
 NPU_LOOP_SECONDS = 3.0
-NPU_ASK = '/sbin/ifconfig mvmgmt0 > /dev/null 2>&1 && exec /bin/sh "$0" ssh "$1"'
+# -n, as its driver may be on its way out: without it ifconfig(8) goes through the kernel's modules for one
+# of the interface's name, and that waits for a driver being unloaded, a kill notwithstanding, until it is gone.
+NPU_ASK = '/sbin/ifconfig -n mvmgmt0 > /dev/null 2>&1 && exec /bin/sh "$0" ssh "$1"'
 # When it was asked last (time.monotonic(), None before the first time), the question that is out - its
 # process and the file its answer goes to - and what the last one brought.
 _npu = {'asked': None, 'child': None, 'answer': None, 'entries': []}
@@ -1732,21 +1756,21 @@ def _npu_entries(raw):
         if parts[0] == 'zone':
             zone = parts[1]
             if zone == 'ap-thermal-ic':
-                label, kind, limit = 'NPU SoC', 'npu_die', 100.0
+                label, kind, limit = 'coprocessor', 'npu_die', 100.0
             elif zone.startswith('ap-thermal-cpu'):
-                label, kind, limit = 'NPU core %s' % zone[len('ap-thermal-cpu'):], 'npu_core', 100.0
+                label, kind, limit = 'coprocessor core %s' % zone[len('ap-thermal-cpu'):], 'npu_core', 100.0
             elif zone.endswith('.thermal'):
                 # The communication processors sit at 0xf2000000 + n * 0x2000000 on the ARMADA
                 # 8K family, so the zone's address names which one: f2400078 is CP0, f4400078
                 # CP1. Printed as the address, the label read as a register.
                 address = zone[:-len('.thermal')]
                 try:
-                    label = 'NPU CP%d die' % ((int(address, 16) - 0xf2000000) // 0x2000000)
+                    label = 'coprocessor die CP%d' % ((int(address, 16) - 0xf2000000) // 0x2000000)
                 except ValueError:
-                    label = 'NPU CP die at %s' % address
+                    label = 'coprocessor die at %s' % address
                 kind, limit = 'npu_die', 100.0
             else:
-                label, kind, limit = 'NPU %s' % zone, 'npu_other', 100.0
+                label, kind, limit = 'coprocessor %s' % zone, 'npu_other', 100.0
             key, group, attached = 'zone:%s' % zone, 'npu', 'coprocessor_die'
         elif parts[0] == 'phy':
             label, kind, limit = 'Port%s PHY' % parts[1], 'phy', 105.0

@@ -1190,8 +1190,12 @@ def main(argv):
         if verb == 'probe':
             _print(probe())
         elif verb == 'watch':
-            seconds = float(argv[2]) if len(argv) > 2 else 120.0
-            interval = float(argv[3]) if len(argv) > 3 else 5.0
+            try:
+                seconds = float(argv[2]) if len(argv) > 2 else 120.0
+                interval = float(argv[3]) if len(argv) > 3 else 5.0
+            except ValueError as bad:
+                _print({'status': 'failed', 'detail': 'that is not a number: %s' % bad})
+                return 2
             _print(watch(seconds, interval))
         else:
             _print({'status': 'failed',
@@ -1208,14 +1212,9 @@ def main(argv):
             _print({'status': 'failed', 'slug': _slug_for(failure.code),
                     'detail': failure.message})
             return 1
-        if isinstance(failure, ValueError):
-            raise
         _print({'status': 'failed', 'slug': 'internal',
                 'detail': '%s: %s' % (type(failure).__name__, failure)})
         return 1
-    except ValueError as bad:
-        _print({'status': 'failed', 'detail': 'that is not a number: %s' % bad})
-        return 2
     return 0
 
 

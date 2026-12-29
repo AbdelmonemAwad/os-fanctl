@@ -30,6 +30,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -265,6 +266,18 @@ trust('stranger', 'owner')
 check('one key of several held is enough, and named', run('check')[1].get('signed_with'), 'xgs-release-key-owner.pub')
 trust('owner')
 
+# What keeps the firewall from looking at the signature is said as that: nothing about the release, and not
+# GitHub out of reach, which os-xgs-npu's updater asks again at once.
+for what, broken in (
+        ('no room for the files OpenSSL reads', mock.patch.object(su.tempfile, 'mkstemp', side_effect=OSError(28, 'No space'))),
+        ('no OpenSSL', mock.patch.object(su, 'OPENSSL', os.path.join(TOP, 'no-openssl'))),
+        ('an OpenSSL that is not done in its time',
+         mock.patch.object(su.subprocess, 'run', side_effect=subprocess.TimeoutExpired('openssl', 30)))):
+    with broken:
+        status, said = run('check')
+    check('%s: not taken, and said' % what, (status, said.get('status'), (said.get('message') or '').split(':')[0]),
+          (1, 'failed', 'the signature of the latest release could not be checked'))
+
 # K9 (os-xgs-npu's release check, 2026-11-07): the manifest and its signature were read through 'latest'
 # twice, and a release published between the two reads paired one release's manifest with another's
 # signature. The signature is read by the tag the manifest names: 'latest' holding another manifest's
@@ -342,6 +355,17 @@ check('...says which key signed it, in its result and its log',
        'signed' in first), ('xgs-release-key-owner.pub', 'updated to v1.0.9 (%s), signed with '
                             'xgs-release-key-owner.pub' % COMMIT['v1.0.9'][:12], True))
 check('...and leaves nothing in its work directory', left_in_work(), [])
+# What an update left that a power cut ended goes with the next one: the directories of this name alone, and
+# a link of this name is not followed.
+for name in (su.NAME + '-update.cut', 'os-other-update.cut'):
+    os.makedirs(os.path.join(WORK, name, 'tree', 'src'))
+os.symlink(SHARE, os.path.join(WORK, su.NAME + '-update.link'))
+installed(COMMIT['v1.0.8'], DATE['v1.0.8'])
+check('an update after one a power cut ended: what that one left is gone, and nothing else',
+      (run()[1].get('status'), left_in_work(), os.path.isfile(su.RESULT)),
+      ('updated', sorted(['os-other-update.cut', su.NAME + '-update.link']), True))
+shutil.rmtree(os.path.join(WORK, 'os-other-update.cut'))
+os.unlink(os.path.join(WORK, su.NAME + '-update.link'))
 
 signed = archive_of('v1.0.9')
 for name, served, said in (

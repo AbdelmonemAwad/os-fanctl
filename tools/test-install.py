@@ -8,18 +8,19 @@
 # this file or any part of it as its input. Each such work keeps these lines and the BSD-2-Clause
 # licence text, as the licence's first condition requires. Removing, shortening or rewording these
 # lines, or presenting such a work without them, infringes the author's copyright.
-"""What the installer and the package's post-install say of the fans at their end, run in a temporary root.
+"""What the installer, the package's post-install and the uninstaller say of the fans at their end, run in a
+temporary root.
 
 The scripts are run with sh from a copy of the repository in which their absolute paths are moved into the
 temporary root, and stand-ins answer for what only a firewall has: configctl, service, make, php. The rc
-script is a stand-in that says whether the file "up" is there and starts nothing. Two things FreeBSD does
-otherwise are bridged in the copy: BSD's `cp -R dir/` copies what dir holds, written `dir/.` for GNU's cp; and
-install's -o root -g wheel, which a test run by anyone cannot take, is left out by a stand-in.
+script is a stand-in that says whether the file "up" is there and starts nothing. A stand-in for install
+leaves out -o root -g wheel, which a test run by anyone cannot take.
 
 What is checked: neither script ever starts the service. With fan control off in the settings, or never set,
 both say that nothing is controlling a fan and nothing will; with it on in the settings and not running they
 say that it starts at the next boot, how to start it now and how to leave it off; and with it running they say
-neither.
+neither. The uninstaller says that the fans are back under hardware control where they are, and only there.
+The removal of the package takes away what was made on the firewall, and keeps what was measured on it.
 
     python3 tools/test-install.py"""
 import json
@@ -31,7 +32,8 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SCRIPTS = ['install/install.sh', 'install/uninstall.sh', 'pkg/post-install.sh', 'src/opnsense/scripts/fanctl/place-menu.sh']
+SCRIPTS = ['install/install.sh', 'install/uninstall.sh', 'pkg/post-install.sh', 'pkg/post-deinstall.sh',
+           'src/opnsense/scripts/fanctl/place-menu.sh']
 RC = '/usr/local/etc/rc.d/fanctl'
 SCRIPT = 'src/opnsense/scripts/fanctl/fanctl.py'
 SETTINGS = '<opnsense><OPNsense><FanCtl><general><enabled>%s</enabled></general></FanCtl></OPNsense></opnsense>'
@@ -77,7 +79,6 @@ class Box:
             text = re.sub(r'(?<![\w/.-])(/usr/local/|/var/lib/php/tmp|/var/log/fanctl|/var/db/|/var/run/|/conf/config\.xml)',
                           lambda m: self.fake + m.group(1), text)
             text = text.replace('/usr/sbin/daemon -f ', 'echo daemon ').replace('/bin/pkill ', 'echo pkill ')
-            text = text.replace('cp -R "${HERE}/src/" ', 'cp -R "${HERE}/src/." ')
             self.write(path, text)
         self.write(os.path.join(self.repo, 'src/etc/rc.d/fanctl'),
                    '#!/bin/sh\necho "rc.d/fanctl $1" >> %s\ncase "$1" in *status) [ -f %s ] ;; esac\n' % (self.calls, self.up))
@@ -149,6 +150,26 @@ with tempfile.TemporaryDirectory() as tmp:
             check('%s, %s: what it says of the fans, and nothing started' % (script, name),
                   (rc, [line in lines for line in [never, NEXT_BOOT] + HOW], [a for a in asked if 'start' in a.split()[-1] and 'restart' not in a]),
                   (0, want, []))
+
+    for name, status, want in (('handed back', 0, 'back under hardware control'),
+                               ('not handed back', 1, 'NOT back under hardware control until the power has been off')):
+        box.package()
+        box.write(box.fake + '/usr/local/opnsense/scripts/fanctl/fanctl.py', '#!/bin/sh\nexit %d\n' % status, 0o755)
+        rc, lines, asked = box.run('install/uninstall.sh')
+        check('install/uninstall.sh, the fans %s: what it says of them, and the plugin is gone' % name,
+              (rc, 'Fan Control removed; the fans are %s, and the settings in' % want in lines,
+               any('could NOT be handed back' in line for line in lines),
+               os.path.exists(box.fake + '/usr/local/opnsense/scripts/fanctl')), (0, True, status == 1, False))
+
+    # pkg takes the package's own files, then runs its post-deinstall
+    made = ['/usr/local/opnsense/scripts/fanctl/__pycache__/chip.pyc', '/usr/local/opnsense/scripts/fanctl/fanctl-io',
+            '/usr/local/fanctl-io/fanctl-io.o', '/usr/local/share/os-fanctl/update.lock']
+    kept = ['/var/db/fanctl/measured.json', '/usr/local/etc/fanctl/floor.conf']
+    for path in made + kept:
+        box.write(box.fake + path, '')
+    rc, lines, asked = box.run('pkg/post-deinstall.sh')
+    check('pkg/post-deinstall.sh: what was made on the firewall is gone, what was measured on it is there',
+          (rc, [path for path in made + kept if os.path.exists(box.fake + path)]), (0, kept))
 
 print('%d checks, %d failed' % (checks, failures))
 sys.exit(1 if failures else 0)

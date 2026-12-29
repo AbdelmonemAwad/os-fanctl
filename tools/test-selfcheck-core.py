@@ -25,7 +25,13 @@ What is checked, with stand-ins and no OPNsense:
     look goes on until it passes, and switch() is called for it then alone;
   - what could not be looked at judges nothing: a check short of time, memory or a library, OPNsense's
     configuration not to be read, an update that began in the middle of the look - every part stays as it is, on or
-    off, a warning says so and the hourly look goes on; and the look is made by a process started anew;
+    off, a warning says so, one line for all of it, an error for each part after a day, and the hourly look goes on;
+    and the look is made by a process started anew;
+  - a record that is not there, is empty or was cut short is no word that all is well: the hourly look looks. Where the
+    record cannot be written what failed is said all the same, no switch is run whose change the record does not have,
+    and the hourly look goes on until it can be;
+  - a look whose plugin was removed while it waited or looked writes, switches and says nothing, nor does one that
+    is all that a package from before it left of the plugin: that one takes away its record;
   - what fails while something is away is in doubt, and has failed once every look for PATIENCE seconds saw it; a
     rule written wrong, and a hook that ends PHP, have failed at once;
   - after the packages of an update, base and kernel still to come, an early look at what they alone decide
@@ -122,7 +128,8 @@ actions = read('src', 'opnsense', 'service', 'conf', 'actions.d', 'actions_%s.co
 ok(re.search(r'^\[selfcheck\]\ncommand:%s\n' % re.escape(S), actions, re.M) is not None, 'configctl %s selfcheck runs it' % CONF['scripts'])
 install = read('install', 'install.sh')
 ok('/usr/sbin/daemon -f %s --after install --wait > /dev/null 2>&1 || true' % S in install, 'install.sh starts it, and cannot fail on it')
-ok(install.index('/usr/sbin/daemon -f %s' % S) > install.find('cp -R'), 'install.sh starts it after the files are copied')
+laid = max(install.find('\ncp -R "${HERE}/src/" /usr/local/'), install.find('\nsh "${HERE}/install/copy-files.sh" "${HERE}/src" /usr/local/ '))
+ok(0 < laid < install.index('/usr/sbin/daemon -f %s' % S), 'install.sh starts it after the files are laid down')
 post = read('pkg', 'post-install.sh')
 ok('/usr/sbin/daemon -f %s --after install --wait > /dev/null 2>&1 || true' % S in post, 'the package\'s post-install starts it')
 uninstall = read('install', 'uninstall.sh')
@@ -538,16 +545,38 @@ Fake.answers, Fake.uses, UNSEEN = {}, {}, {'a1', 'w1'}
 r = core.selfcheck('boot', now=10000)
 ok(r['off'] == {} and SWITCHED == [] and list(r['unlooked']) == ['a'] and 'no memory' in r['unlooked']['a']['reason'],
    'a part one of whose checks has no answer stays on, and the record says what was not looked at')
-ok(levels('part a could not be looked at') == [WARN] and levels('w1 could not be looked at') == [WARN] and not levels('part a switched'),
-   'said as a warning, that of no part too')
+
+
+def unseen_lines():
+    return [(p, m) for p, m in LOGGED if 'could not be looked at' in m]
+
+
+ok(unseen_lines() == [(WARN, 'part a, w1 could not be looked at, nothing is changed: a1: no memory; w1: no memory; the next hour looks again')]
+   and not levels('part a switched'), 'said as one warning, that of no part with it: %s' % unseen_lines())
 ok('5 checks' not in LOGGED[-1][1] and ', 2 without an answer; switched off: nothing' in LOGGED[-1][1], 'and counted in the last line: %s' % LOGGED[-1][1])
+LOGGED.clear()
 core.selfcheck('recheck', now=10050)
-ok(levels('part a could not be looked at') == [WARN, NOTE], 'another look says it as a notice')
+ok(unseen_lines() == [(NOTE, 'part a, w1 could not be looked at, nothing is changed, still: a1: no memory; w1: no memory')],
+   'the hourly look says it again as one notice: %s' % unseen_lines())
 LOGGED.clear()
 r = core.selfcheck('recheck', now=10000 + core.LONG)
+ok(unseen_lines() == [(ERR, 'part a could not be looked at, nothing is changed, for 24 hours now: a1: no memory'),
+                      (NOTE, 'w1 could not be looked at, still: no memory')] and r['unlooked']['a']['since'] == 10000,
+   'lasting a day it is an error: %s' % unseen_lines())
+LOGGED.clear()
 core.selfcheck('recheck', now=10000 + core.LONG + 3600)
-ok(levels('part a could not be looked at') == [ERR, NOTE] and any('for 24 hours now' in m for p, m in LOGGED) and r['unlooked']['a']['since'] == 10000,
-   'lasting a day it is an error, once')
+ok([p for p, m in unseen_lines()] == [NOTE], 'once')
+LOGGED.clear()
+core.selfcheck('boot', now=10000 + core.LONG + 3700)
+ok([(p, m.split(' could')[0]) for p, m in unseen_lines()] == [(WARN, 'w1'), (NOTE, 'part a')],
+   'one of no part is a warning at each look but the hourly ones: %s' % unseen_lines())
+UNSEEN = {'a1', 'b1'}
+LOGGED.clear()
+core.selfcheck('recheck', now=10000 + core.LONG + 3800)
+ok([(p, m.split(' could')[0]) for p, m in unseen_lines()] == [(WARN, 'part b'), (NOTE, 'part a')],
+   'another part that begins is a warning beside the notice: %s' % unseen_lines())
+UNSEEN = {'a1'}
+core.selfcheck('recheck', now=10000 + core.LONG + 3900)
 printed = []
 core.print = lambda *a, **k: printed.append(json.loads(a[0]))
 core.main(['--after', 'recheck'], Fake)
@@ -556,6 +585,34 @@ UNSEEN.clear()
 core.main(['--after', 'recheck'], Fake)
 core.main(['--after', 'recheck'], Fake)
 ok(printed[-1] == {'message': 'nothing switched off'}, 'once it can be looked at the hourly look ends')
+UNSEEN = {'w1', 'e1'}
+LOGGED.clear()
+r = core.selfcheck('boot', now=10090)
+ok(unseen_lines() == [(WARN, 'w1, e1 could not be looked at: w1: no memory; e1: no memory')] and r['unlooked'] == {},
+   'those of no part alone: said, and not waited for: %s' % unseen_lines())
+UNSEEN = {'w1'}
+LOGGED.clear()
+core.selfcheck('boot', now=10095)
+ok(unseen_lines() == [(WARN, 'w1 could not be looked at: no memory')], 'one of them alone: its reason without its name again')
+afresh()
+UNSEEN = {'a1', 'b1', 'w1'}
+core.selfcheck('boot', now=20000)
+LOGGED.clear()
+core.selfcheck('recheck', now=20000 + core.LONG)
+ok(unseen_lines() == [(ERR, 'part a could not be looked at, nothing is changed, for 24 hours now: a1: no memory'),
+                      (ERR, 'part b could not be looked at, nothing is changed, for 24 hours now: b1: no memory'),
+                      (NOTE, 'w1 could not be looked at, still: no memory')],
+   'two parts of it for a day: an error for each, with its own reason: %s' % unseen_lines())
+afresh()
+Fake.answers, UNSEEN = {}, {'a1', 'w1'}
+no_memory, core.Unlooked.__str__ = core.Unlooked.__str__, lambda self: 'x' * 1300
+LOGGED.clear()
+r = core.selfcheck('boot', now=10097)
+core.Unlooked.__str__ = no_memory
+ok([len(m) < 1400 and '...; the next hour' in m for p, m in unseen_lines()] == [True] and len(r['unlooked']['a']['reason']) > 1300,
+   'a line as long as the log takes it, and the record has the reason whole')
+UNSEEN = set()
+core.selfcheck('recheck', now=10098)
 Fake.uses, UNSEEN = {'a': False}, {'a1'}
 r = core.selfcheck('boot', now=10100)
 ok(r['unlooked'] == {}, 'what a part not in use could not look at is not waited for')
@@ -831,11 +888,112 @@ core.selfcheck('boot', now=12000)
 core.save = no_room
 Fake.answers = {'b1': 'gone'}
 SWITCHED.clear()
+LOGGED.clear()
+r = core.selfcheck('recheck', now=12100)
+ok(core.off('b') is not None and core.off('a') is not None and SWITCHED == [], 'with a part still off it stays, and nothing is switched')
+ok([m for p, m in LOGGED if p == ERR] == ['the record could not be written (%s): no part goes off or comes back on until it can be' % full] and
+   (NOTE, 'part b still off: b1 failed: gone') in LOGGED and not any('part a switched on' in m for p, m in LOGGED) and list(r['due']) == ['a'],
+   'the log says that it could not be written, and nothing of a part that is back on')
+Fake.left = {'b'}
+core.selfcheck('recheck', now=12110)
+ok(SWITCHED == [('b', True)], 'the one still off, of which something is left, is switched off again: its code reads the record that has it off')
+Fake.left = set()
+Fake.answers = {'a1': 'gone', 'b1': 'gone', 'c1': 'gone', 'w1': 'warned'}
+core.save = real_save
+afresh()
+core.selfcheck('boot', now=12120)
+core.save = no_room
+Fake.answers = {'a1': 'gone', 'c1': 'gone'}
+SWITCHED.clear()
+LOGGED.clear()
+core.selfcheck('recheck', now=12130)
+ok(SWITCHED == [] and core.off('b') is not None and [m for p, m in LOGGED if p == NOTE][:2] == [
+    'part a still off: a1 failed: gone', 'part c, a check still failing: c1 failed: gone'], 'one that is back on waits for the record too')
+core.save = real_save
+r = core.selfcheck('recheck', now=12140)
+ok(SWITCHED == [('b', False)] and list(r['off']) == ['a'] and r['due'] == {}, 'and is switched on by the first look that can write it')
+# what fails while there is no room, and nothing was off before
+for what, before in (('no record before', None), ('one that says that all is well', {}), ('one damaged', 'x')):
+    afresh()
+    Fake.answers = {}
+    if before == {}:
+        core.selfcheck('boot', now=12150)
+    elif before:
+        with open(core.record_path(), 'w') as h:
+            h.write('{"off": {"b": {"sin')
+    core.save = no_room
+    Fake.answers = {'a1': 'gone', 'c1': 'gone', 'w1': 'warned', 'e1': 'erred'}
+    LOGGED.clear()
+    SWITCHED.clear()
+    r = core.selfcheck('boot', now=12160)
+    ok([m for p, m in LOGGED if p in (ERR, WARN)] == [
+        'the record could not be written (%s): no part goes off or comes back on until it can be' % full,
+        'part a to be switched off, not done yet: a1 failed: gone', 'part c, nothing switched off: c1 failed: gone',
+        'w1 failed: warned', 'e1 failed: erred'] and SWITCHED == [] and core.off('a') is None and r['due'] == {'a': 12160},
+       'no room for the record, %s: every failure is said all the same, and no switch is run that its part\'s code would not know of' % what)
+    core.main(['--after', 'recheck'], Fake)
+    ok('off' in printed[-1] and SWITCHED == [], 'the hourly look goes on')
+    core.save = real_save
+    core.main(['--after', 'recheck'], Fake)
+    ok(SWITCHED == [('a', True)] and core.off('a') is not None and core.record()['due'] == {}, 'and switches it off once there is room')
+ROOM = [False, True]
+afresh()
+core.save = lambda path, value: real_save(path, value) if ROOM.pop(0) else no_room(path, value)
+SWITCHED.clear()
+Fake.answers = {'a1': 'gone'}
+core.selfcheck('boot', now=12170)
+ok(SWITCHED == [] and core.off('a') is not None and core.record()['due'] == {'a': 12170}, 'room again a moment later: written then, its switch due')
+core.save = real_save
+core.selfcheck('recheck', now=12180)
+ok(SWITCHED == [('a', True)] and core.record()['due'] == {}, 'and done by the next look')
+Fake.uses = {'a': False}
+afresh()
+core.save = no_room
+core.selfcheck('boot', now=12190)
+ok((WARN, 'part a to be switched off, not done yet: a1 failed: gone') in LOGGED, 'one not in use: a warning, as with room')
+Fake.uses = {}
+core.save = real_save
+afresh()
+Fake.answers = {'c1': 'gone'}
+core.selfcheck('boot', now=12191)
+core.save = no_room
+LOGGED.clear()
+core.selfcheck('recheck', now=12192)
+ok(core.record()['failing']['c']['since'] == 12191 and said_of_c() == [(NOTE, 'part c, a check still failing: c1 failed: gone')],
+   'a record the hourly look goes on by stays, and one that only warns is not said anew')
+core.save = real_save
+afresh()
+Fake.answers = {}
+core.selfcheck('boot', now=12193)
+core.save = no_room
+AWAY[:] = ['no parser']
+core.selfcheck('boot', now=12194)
+ok(not os.path.exists(core.record_path()), 'nothing could be looked at and that cannot be kept: no record is left that says that all is well')
+core.save = real_save
+afresh()
+core.save(core.record_path(), {'off': {'a': {'since': 1, 'checks': ['a1'], 'in_use': True}}, 'due': {}})
+core.save = no_room
+AWAY[:] = ['no parser']
+core.selfcheck('boot', now=12195)
+ok(core.off('a') is not None, 'one by which a part is off stays')
+AWAY[:] = []
+# a disk that only reads: the one before cannot be taken away either
+core.save = no_room
+real_unlink, os.unlink = os.unlink, lambda path, *a, **k: (_ for _ in ()).throw(OSError(errno.EROFS, 'reads only'))
+LOGGED.clear()
+SWITCHED.clear()
 try:
-    core.selfcheck('recheck', now=12100)
-    ok(False, 'with a part still off it stays')
-except OSError:
-    ok(core.off('b') is not None and SWITCHED == [], 'with a part still off it stays')
+    core.selfcheck('recheck', now=12196)
+finally:
+    os.unlink = real_unlink
+ok(SWITCHED == [] and core.off('a') is not None and [m for p, m in LOGGED if p == ERR] == [
+    'the record could not be written (%s): no part goes off or comes back on until it can be' % full] and
+   not any('nothing is off' in m for p, m in LOGGED), 'a disk that only reads: the part stays off, and the log does not say that it is on')
+core.save = real_save
+Fake.answers = {'b1': 'gone', 'a1': 'gone'}
+afresh()
+core.selfcheck('boot', now=12197)
+Fake.answers = {'b1': 'gone'}
 ROOM = []
 
 
@@ -886,6 +1044,15 @@ try:
     ok(False, 'save(): an error where there is no folder')
 except OSError:
     ok(True, 'save(): an error where there is no folder')
+ON_DISK = []
+real_fsync, real_replace = os.fsync, os.replace
+os.fsync = lambda fd: ON_DISK.append(('on disk', os.fstat(fd).st_size)) or real_fsync(fd)
+os.replace = lambda old, new: ON_DISK.append(('renamed', os.path.getsize(old))) or real_replace(old, new)
+try:
+    core.save(os.path.join(WORK, 'whole.json'), {'off': {}})
+finally:
+    os.fsync, os.replace = real_fsync, real_replace
+ok(ON_DISK == [('on disk', 12), ('renamed', 12)], 'save(): all of it on the disk before it takes its name: %s' % ON_DISK)
 os.makedirs(os.path.join(WORK, 'taken', 'by'))
 try:
     core.save(os.path.join(WORK, 'taken'), {})
@@ -929,6 +1096,31 @@ with open(core.SHARED_LOCK, 'a') as mine:
     core.SHARED_WAIT = 0
     core.main(['--after', 'boot', '--wait'], Fake)
     ok(TURNS == ['boot'], 'another plugin\'s look that goes on past SHARED_WAIT is not waited for any longer')
+# no room for the lock's file, after a boot, which empties /var/run: a folder of its name stands in for that
+FOLDER = os.path.join(WORK, 'no-room')
+os.makedirs(os.path.join(FOLDER, 'shared.lock'))
+shared, core.SHARED_LOCK = core.SHARED_LOCK, os.path.join(FOLDER, 'shared.lock')
+kept_anew, HELD = core.anew, []
+
+
+def folder_held(after):
+    other = os.open(FOLDER, os.O_RDONLY)
+    try:
+        fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        HELD.append(False)
+    except OSError:
+        HELD.append(True)
+    os.close(other)
+    return kept_anew(after)
+
+
+TURNS.clear()
+core.anew = folder_held
+core.main(['--after', 'boot', '--wait'], Fake)
+ok(TURNS == ['boot'] and HELD == [True], 'the file of the lock they share cannot be made: it looks, its folder locked meanwhile')
+folder_held('after')
+ok(HELD == [True, False], 'and no longer once it has looked')
+core.anew, core.SHARED_LOCK = kept_anew, shared
 # after an update: an early look where the firmware run goes on after its packages, then the whole one
 core.pkg_running = lambda: False
 core.held = lambda path: False
@@ -967,15 +1159,89 @@ core.SCRIPT = os.path.join(WORK, 'removed.py')
 afresh()
 core.main(['--after', 'boot', '--wait'], Fake)
 ok(not os.path.exists(core.record_path()), 'and writes nothing where the plugin was removed meanwhile')
+# removed while it queued: its folder is gone with it, and is not made again
+core._data = dict(core._data, state_dir=os.path.join(WORK, 'gone-db'), record=os.path.join(WORK, 'gone-db', 'selfcheck.json'))
+core.WAIT_LIMIT, core.log = 60, lambda priority, message: LOGGED.append((priority, message))
+core.SCRIPT = core.__file__
+
+
+def goes_while_it_queues(lock, wait):
+    core.SCRIPT = os.path.join(WORK, 'removed.py')
+    if whole:
+        shutil.rmtree(core.state_dir())
+    return True
+
+
+for whole in (True, False):
+    core.SCRIPT, core.take = core.__file__, goes_while_it_queues
+    TURNS.clear()
+    LOGGED.clear()
+    core.main(['--after', 'boot', '--wait'], Fake)
+    ok(TURNS == [] and LOGGED == [] and not os.path.exists(os.path.join(core.state_dir(), 'selfcheck.lock')) and
+       os.path.exists(core.state_dir()) is not whole,
+       'nor says anything, or makes its folder or its lock again, where that was while it queued: %s' % LOGGED)
+core.take = real_take
+os.rmdir(core.state_dir())
+core.main(['--after', 'recheck'], Fake)
+ok(LOGGED == [] and not os.path.exists(core.state_dir()), 'nor does the hourly look that began before the removal')
+core.wait_quiet = lambda limit, after=None: 1 / 0
+core.SCRIPT = core.__file__
+core.main(['--after', 'boot', '--wait'], Fake)
+ok([m for p, m in LOGGED] == ['stopped: division by zero'], 'what stops a look is said where the plugin is there')
+
+
+def goes_as_it_stops(limit, after=None):
+    core.SCRIPT = os.path.join(WORK, 'removed.py')
+    raise ImportError('one of its files')
+
+
+core.wait_quiet = goes_as_it_stops
+LOGGED.clear()
+core.main(['--after', 'boot', '--wait'], Fake)
+ok(LOGGED == [], 'and is not where the plugin goes with it')
+# a package from before the self-check, removed: a later release over it had brought the self-check, which pkg leaves
+core.wait_quiet, core.SCRIPT = lambda limit, after=None: True, core.__file__
+FILES = core.OF_OLD
+for left in (FILES[:1], FILES[1:], ()):
+    core.OF_OLD = tuple(path if path in left else path + '.gone' for path in FILES)
+    for argv in (['--after', 'recheck'], ['--after', 'boot', '--wait'], []):
+        core.save(core.record_path(), {'off': {'a': {'since': 1, 'checks': ['a1'], 'in_use': True}}})
+        for seen in (TURNS, LOGGED, printed):
+            seen.clear()
+        core.main(argv, Fake)
+        got, run = (len(TURNS), core.off('a') is not None, LOGGED, printed), ' '.join(argv) or 'by hand'
+        if left:
+            ok(got == (1, True, [], []), '%s, the plugin\'s %s there: it looks' % (run, os.path.basename(left[0])))
+        else:
+            ok(got == (0, False, [], [{'message': 'the plugin is not there any more'}]),
+               '%s, nothing of the plugin there but this: nothing is looked at or said, and its record goes, by which '
+               'OPNsense\'s status names a part: %s' % (run, got))
+core.OF_OLD = FILES
 del core.print
 importlib.reload(core)
 fake_core()
+Fake.answers = {'a1': 'gone'}
+afresh()
+real_checks = core.checks
+
+
+def goes_in_the_middle(only=None):
+    core.SCRIPT = os.path.join(WORK, 'removed.py')
+    return real_checks(only)
+
+
+core.checks = goes_in_the_middle
+r = core.selfcheck('recheck', now=77000)
+ok('removed' in r['message'] and not os.path.exists(core.record_path()) and SWITCHED == LOGGED == [],
+   'the plugin removed in the middle of the look: what is gone with it is no failure, nothing is written, switched or said')
+Fake.answers = {}
 importlib.reload(core)
 
 # the look in a process of its own, and what it is asked: the script itself, in a folder of a plugin's
 ANEW = os.path.join(WORK, 'anew')
 os.makedirs(ANEW)
-shutil.copy(os.path.join(SCRIPTS, 'selfcheck_core.py'), ANEW)
+for name in ('selfcheck_core.py', 'self-update.py'):
+    shutil.copy(os.path.join(SCRIPTS, name), ANEW)
 with open(os.path.join(ANEW, 'selfcheck_data.json'), 'w') as h:
     json.dump({'plugin': 'os-fake', 'tag': 'fake', 'state_dir': os.path.join(ANEW, 'db'), 'parts': {'a': 'part a'}, 'services': False}, h)
 with open(os.path.join(ANEW, 'selfcheck.py'), 'w') as h:
@@ -997,6 +1263,12 @@ for code, words in (('import os; os.kill(os.getpid(), 9)', 'ended by signal 9'),
         h.write(code + '\n')
     core.anew('boot')
     ok(words in core.record()['unlooked']['']['reason'], 'a look %s: nothing is judged, the hourly look goes on' % words)
+with open(core.SCRIPT, 'w') as h:
+    h.write('import os, sys\nos.unlink(__file__)\nsys.exit(1)\n')
+os.remove(core.record_path())
+core.anew('boot')
+ok(not os.path.exists(core.record_path()), 'one that ended as its plugin was removed: no record is written again')
+core.save(core.record_path(), {})
 with open(core.SCRIPT, 'w') as h:
     h.write('import os, sys\nopen(%r, "w").write(" ".join(sys.argv[1:]))\nos.kill(os.getpid(), 9)\n' % os.path.join(WORK, 'early.txt'))
 os.remove(core.record_path())
@@ -1148,9 +1420,18 @@ importlib.reload(core)
 fake_core()
 printed.clear()
 core.print = lambda *a, **k: printed.append(a[0])
-os.remove(os.path.join(WORK, 'selfcheck.json'))
+core.selfcheck('boot', now=8100)
 core.main(['--after', 'recheck'], Fake)
 ok(printed and 'nothing switched off' in printed[-1], 'the hourly look with nothing off reads its record and ends')
+for text, what in ((None, 'no record'), ('', 'an empty one'), ('{"off": {"a": {"since": 80', 'one cut short'), ('[]', 'one of another shape')):
+    os.remove(core.record_path())
+    if text is not None:
+        with open(core.record_path(), 'w') as h:
+            h.write(text)
+    core.main(['--after', 'recheck'], Fake)
+    ok('checks' in printed[-1] and core.record().get('off') == {}, '%s says nothing: the hourly look looks, and writes one' % what)
+    core.main(['--after', 'recheck'], Fake)
+    ok('nothing switched off' in printed[-1], 'and the next one ends by it')
 del core.print
 
 importlib.reload(core)

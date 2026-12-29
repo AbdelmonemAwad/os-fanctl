@@ -242,8 +242,8 @@ export default class FanCtl extends BaseTableWidget {
            The coprocessor's cores likewise, as the page folds them, and its dies and the Super
            I/O's inputs: on the XGS 136 they were 22 more lines - four cores, three dies, three
            inputs and a PHY behind each of twelve ports - where the XGS 3300 has eight lines in
-           all. Three of a kind make a fold, and two of the port PHYs or the memory modules, as on
-           the page: their line is the hottest of them, named so, with its record under the bar
+           all. Three of a kind make a fold, and two of the port PHYs, the memory modules or the
+           processor's own readings, as on the page: their line is the hottest of them, named so, with its record under the bar
            (_record()) - and an XGS 3300 without an expansion module has two PHYs. */
         const named = (key) => (count) => `${this.translations[key] || ''} (${this._format(count)})`;
         const hottest = (key) => (count) => String(this.translations[key] || '%s').replace('%s', this._format(count));
@@ -251,6 +251,7 @@ export default class FanCtl extends BaseTableWidget {
             cpu_core: [3, (count) => String(this.translations.cores || '%s').replace('%s', this._format(count))],
             npu_core: [3, named('npu_cores')],
             npu_die: [3, named('npu_dies')],
+            cpu_die: [2, hottest('dies_hottest')],
             phy: [2, hottest('phys_hottest')],
             dimm: [2, hottest('dimms_hottest')],
             board_input: [3, named('board_inputs')]

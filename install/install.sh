@@ -33,12 +33,43 @@ HERE=$(cd "$(dirname "$0")/.." && pwd)
 CONFIGPHP=/usr/local/opnsense/mvc/app/config/config.php
 RCCONF=/usr/local/etc/rc.conf.d/fanctl
 
-# plugin files: src/ maps to /usr/local
-# The public keys a release must be signed with for self-update.py to install it (its
-# SIGNED RELEASES) are the set this tree holds and no other: the installed ones go first,
-# so a key the tree dropped goes with this install.
-rm -rf /usr/local/opnsense/scripts/fanctl/release-keys
-cp -R "${HERE}/src/" /usr/local/
+# Everything that has to parse is checked first, in the tree about to be copied: a syntax error
+# must stop the install here, with what was installed before still there and running. php -l
+# writes the parse error to its own stdout, so it cannot simply be discarded - the install would
+# then stop without ever saying which file was wrong.
+for f in $(find "${HERE}/src" -name '*.php'); do
+    REPORT=$(php -l "$f" 2>&1) || { echo "${REPORT}"; exit 1; }
+done
+# the model, the form, the ACL and the menu are all XML, read by the GUI through the caches
+# dropped below; one malformed file there takes the page with it
+for f in $(find "${HERE}/src" -name '*.xml'); do
+    python3 -c 'import sys, xml.etree.ElementTree as ET; ET.parse(sys.argv[1])' "$f" ||
+        { echo "malformed XML: $f"; exit 1; }
+done
+# compiled into a directory of its own, removed after, not beside the tree's files
+PYC=$(mktemp -d "${TMPDIR:-/tmp}/os-fanctl-check.XXXXXX")
+trap 'rm -rf "${PYC}"' EXIT
+for f in $(find "${HERE}/src" -name '*.py'); do
+    PYTHONPYCACHEPREFIX="${PYC}" python3 -m py_compile "$f"
+done
+rm -rf "${PYC}"
+trap - EXIT
+# fans.json is the hardware table: which chip a model must have, which channel turns which
+# fan, and what has actually been measured. A broken one would not stop the plugin - it
+# would make it refuse to drive anything and say it could not read its own table - but it
+# would do so an hour later, to somebody who had stopped thinking about this install.
+for f in $(find "${HERE}/src/opnsense/scripts/fanctl" -name '*.json'); do
+    python3 -c 'import json, sys; json.load(open(sys.argv[1], encoding="utf-8"))' "$f" ||
+        { echo "malformed JSON: $f"; exit 1; }
+done
+# The rc script is checked too, and for a harder reason than the rest: it is the one file
+# that, broken, leaves a controller that cannot be stopped - and a controller that cannot
+# be stopped is a fan that cannot be handed back. sh -n parses it without running a line.
+sh -n "${HERE}/src/etc/rc.d/fanctl" || { echo "the rc script does not parse"; exit 1; }
+
+# plugin files: src/ maps to /usr/local. copy-files.sh lays each of them down whole or not at all, and
+# leaves the release keys this tree holds and no other.
+sh "${HERE}/install/copy-files.sh" "${HERE}/src" /usr/local/ os-fanctl
 chmod 644 /usr/local/opnsense/scripts/fanctl/release-keys/*.pub
 
 # fanctl.py is run by the rc script and by configd, so it needs the bit; the modules beside
@@ -83,35 +114,6 @@ install -d -o root -g wheel -m 0750 /var/log/fanctl
 # which is how a start after a crash knows to put things right first; and incident.json
 # exists only when a restore has failed, which is the one state here a human must act on.
 install -d -o root -g wheel -m 0750 /var/db/fanctl
-
-# Everything that has to parse is checked while only files have been touched: a syntax
-# error must stop the install here rather than after configd has been told to reload it.
-# php -l writes the parse error to its own stdout, so it cannot simply be discarded - the
-# install would then stop without ever saying which file was wrong.
-for f in $(find "${HERE}/src" -name '*.php'); do
-    REPORT=$(php -l "$f" 2>&1) || { echo "${REPORT}"; exit 1; }
-done
-# the model, the form, the ACL and the menu are all XML, read by the GUI through the caches
-# dropped below; one malformed file there takes the page with it
-for f in $(find "${HERE}/src" -name '*.xml'); do
-    python3 -c 'import sys, xml.etree.ElementTree as ET; ET.parse(sys.argv[1])' "$f" ||
-        { echo "malformed XML: $f"; exit 1; }
-done
-for f in $(find /usr/local/opnsense/scripts/fanctl -name '*.py'); do
-    python3 -m py_compile "$f"
-done
-# fans.json is the hardware table: which chip a model must have, which channel turns which
-# fan, and what has actually been measured. A broken one would not stop the plugin - it
-# would make it refuse to drive anything and say it could not read its own table - but it
-# would do so an hour later, to somebody who had stopped thinking about this install.
-for f in $(find /usr/local/opnsense/scripts/fanctl -name '*.json'); do
-    python3 -c 'import json, sys; json.load(open(sys.argv[1], encoding="utf-8"))' "$f" ||
-        { echo "malformed JSON: $f"; exit 1; }
-done
-# The rc script is checked too, and for a harder reason than the rest: it is the one file
-# that, broken, leaves a controller that cannot be stopped - and a controller that cannot
-# be stopped is a fan that cannot be handed back. sh -n parses it without running a line.
-sh -n /usr/local/etc/rc.d/fanctl || { echo "the rc script does not parse"; exit 1; }
 
 # Where the page goes in the menu: XGS when os-xgs-npu is installed, System when it is not.
 # OPNsense's menu file takes no condition, so place-menu.sh writes it from menu/ and says which.
@@ -178,7 +180,9 @@ if [ ! -f "${RCCONF}" ]; then
 fi
 
 # reload configd so it picks up the new actions
-service configd restart > /dev/null
+# configd is asked again where another plugin's install was starting it at that moment, which its rc
+# script answers with an error
+service configd restart > /dev/null || { sleep 2; service configd restart > /dev/null; }
 
 # The menu and the ACL map are cached on disk for an hour each, so until they are dropped
 # the new page is missing from the menu and its ACL tag is unknown to the user manager.
@@ -199,6 +203,12 @@ configctl webgui restart > /dev/null 2>&1 || true
 chmod 755 /usr/local/opnsense/scripts/fanctl/selfcheck.py /usr/local/opnsense/scripts/fanctl/selfcheck_probe.php \
     /usr/local/etc/rc.syshook.d/start/50-fanctl-selfcheck \
     /usr/local/etc/rc.syshook.d/update/50-fanctl-selfcheck
+# pkg keeps a file it finds in the place of one of its own as <name>.pkgsave, and cron and OPNsense's hooks run
+# whatever lies in their folders: such a copy of a file of the plugin's is taken away.
+rm -f /usr/local/etc/cron.d/fanctl.pkgsave \
+    /usr/local/etc/cron.d/fanctl-selfcheck.pkgsave \
+    /usr/local/etc/rc.syshook.d/start/50-fanctl-selfcheck.pkgsave \
+    /usr/local/etc/rc.syshook.d/update/50-fanctl-selfcheck.pkgsave
 /usr/sbin/daemon -f /usr/local/opnsense/scripts/fanctl/selfcheck.py --after install --wait > /dev/null 2>&1 || true
 # selfcheck: end
 

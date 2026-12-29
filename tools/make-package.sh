@@ -39,11 +39,11 @@
 # os-vnstat and all the rest - and that file is what the framework reads when it is asked
 # whether the plugin is installed:
 #
-#   opnsense-version -c linkhealth     # exit 0 if it is there, 1 if it is not
+#   opnsense-version -c fanctl         # exit 0 if it is there, 1 if it is not
 #
-# The argument is the name of the marker file, which is PLUGIN_NAME - not os-linkhealth.
+# The argument is the name of the marker file, which is PLUGIN_NAME - not os-fanctl.
 # opnsense-version takes the marker to read as its operand and defaults to "core", so
-# "opnsense-version -c os-linkhealth" looks for a file this plugin does not ship, and
+# "opnsense-version -c os-fanctl" looks for a file this plugin does not ship, and
 # answers "not installed" for a plugin that is installed.
 
 set -e

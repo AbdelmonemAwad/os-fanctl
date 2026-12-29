@@ -98,6 +98,9 @@
 import json
 import os
 import subprocess
+import time
+
+import sensors
 
 HELPER = '/usr/local/opnsense/scripts/fanctl/fanctl-io'
 
@@ -105,6 +108,14 @@ HELPER = '/usr/local/opnsense/scripts/fanctl/fanctl-io'
 # accesses and exits. The timeout is here for the case the helper is not the
 # program we think it is.
 TIMEOUT = 10
+SYSCTL_TIMEOUT = 5
+
+# How long a run that found another one at the chip is made again, and the pause
+# between two of them. The page's probe and the control loop do meet there, and
+# the loop hands the fans back and ends over a write that was refused. A run is
+# at the chip for no longer than its port accesses take.
+BUSY_SECONDS = 1.0
+BUSY_PAUSE = 0.05
 
 # The chip's channel order, as ncthwm(4) names it. Index 0 is channel 1:
 # ncthwm's first entry reads bank 4 offsets 0xc0/0xc1, which is register 0x4c0,
@@ -188,6 +199,9 @@ class Chip(object):
     a bug in this file must not be able to stop a fan.
     """
 
+    # What one run of the helper is given, TIMEOUT where a caller with less to spare has not said.
+    timeout = None
+
     def __init__(self, helper=HELPER):
         self.helper = helper
 
@@ -197,16 +211,35 @@ class Chip(object):
         return os.access(self.helper, os.X_OK)
 
     def _run(self, *args):
+        """One command of the helper: its answer, or a ChipError.
+
+        Busy is said before anything was touched, so that run is made again for
+        BUSY_SECONDS, and a chip that is busy for longer is reported. Not a
+        release: whoever hands a fan back tries again by itself and counts how
+        often (restore() in fanctl.py).
+        """
+        give_up = time.monotonic() + BUSY_SECONDS
+        while True:
+            try:
+                return self._once(*args)
+            except Busy:
+                if args[0] == 'release' or time.monotonic() >= give_up:
+                    raise
+            time.sleep(BUSY_PAUSE)
+
+    def _once(self, *args):
         argv = [self.helper] + [str(a) for a in args]
         if not self.installed():
             raise Unavailable(2, '%s is not installed or not executable' % self.helper,
                               ' '.join(argv[1:]))
+        timeout = TIMEOUT if self.timeout is None else self.timeout
         try:
-            proc = subprocess.run(argv, capture_output=True, text=True, timeout=TIMEOUT)
+            proc = sensors.run(argv, timeout=timeout)
         except subprocess.TimeoutExpired:
             # The helper does not loop or sleep, so this is not slowness - it
-            # is the wrong program at that path.
-            raise ChipError(10, '%s did not exit within %ds' % (self.helper, TIMEOUT),
+            # is the wrong program at that path, or one that stands in the
+            # kernel, where a kill does not reach it.
+            raise ChipError(10, '%s did not exit within %ds' % (self.helper, timeout),
                             ' '.join(argv[1:]))
         except OSError as exc:
             raise Unavailable(2, '%s: %s' % (self.helper, exc), ' '.join(argv[1:]))
@@ -399,26 +432,20 @@ class SysctlFans(object):
     def available(self):
         return self.read_raw() != {}
 
-    def _sysctl(self, name):
-        try:
-            out = subprocess.run(['/sbin/sysctl', '-n', name], capture_output=True,
-                                 text=True, timeout=TIMEOUT)
-        except (OSError, subprocess.TimeoutExpired):
-            return None
-        if out.returncode != 0:
-            return None
-        try:
-            return int(out.stdout.strip())
-        except ValueError:
-            return None
-
     def read_raw(self):
-        """{channel: rpm} for every ncthwm channel that answers."""
+        """{channel: rpm} for every ncthwm channel that answers.
+
+        One call for the five of them, so that a sysctl(8) that does not come
+        back is waited for once in a cycle and not once a channel.
+        """
+        names = ['dev.ncthwm.%d.%s' % (self.unit, name) for name in NCTHWM_NAMES]
         speeds = {}
-        for index, name in enumerate(NCTHWM_NAMES):
-            value = self._sysctl('dev.ncthwm.%d.%s' % (self.unit, name))
-            if value is not None:
-                speeds[index + 1] = value
+        for line in sensors._run(['/sbin/sysctl', '-e'] + names, timeout=SYSCTL_TIMEOUT).splitlines():
+            name, _, value = line.partition('=')
+            try:
+                speeds[names.index(name.strip()) + 1] = int(value.strip())
+            except ValueError:
+                continue
         return speeds
 
     def read(self):
