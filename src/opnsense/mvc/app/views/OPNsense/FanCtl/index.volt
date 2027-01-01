@@ -107,6 +107,13 @@
             'unknown': "{{ lang._('unknown') }}"
         };
 
+        /* the plugin's modes, in the words the Settings tab offers them in */
+        const mode_text = {
+            'monitor': "{{ lang._('Watch only - never write to the chip') }}",
+            'curve': "{{ lang._('Follow the temperature curve') }}",
+            'manual': "{{ lang._('Hold one fixed duty') }}"
+        };
+
         /* Turned off is grey and not red: fan control that was deliberately switched off is not a
            fault, it is the state every machine is in until somebody chooses otherwise, and it is
            the state in which the fans are under the law the firmware left them under. */
@@ -482,7 +489,7 @@
                         headroom: fc_num(hot.headroom_c), limit: String(hot.limit_name)
                     }));
                 }
-                $heat_sub.text(said.join(', '));
+                parts_into($heat_sub, said);
             }
 
             /* Air. A card for each fan that reports a speed - two on a board with two fans
@@ -517,11 +524,7 @@
                         : $air.clone().removeAttr('id').addClass('fc-vital-fan-extra').insertAfter($after);
                     $after = $card;
                     if (turning.length > 1) {
-                        /* the table's label, "fan 0", read as its number; a channel name otherwise */
-                        const label = String(fan.label || '');
-                        const number = /^fan\s*(\d+)$/i.exec(label);
-                        $card.find('.fc-vital-key').text(fc_fill("{{ lang._('Fan {name}') }}",
-                            {name: number ? number[1] : (label && label !== 'unknown' ? label : String(fan.channel || ''))}));
+                        $card.find('.fc-vital-key').text(fan_name(fan));
                     }
                     $card.find('.fc-vital-value').empty().text(fc_num(fan.rpm) + unit_suffix('rpm'));
                     /* Every field on this line is printed only if the document carried it.
@@ -541,7 +544,7 @@
                         said.push(fc_fill("{{ lang._('top speed {rpm} rpm, measured') }}",
                             {rpm: fc_num(fan.rpm_max)}));
                     }
-                    $card.find('.fc-vital-sub').empty().text(said.join(', '));
+                    parts_into($card.find('.fc-vital-sub').empty(), said);
                 });
             }
 
@@ -564,9 +567,9 @@
             $custody_sub.append($('<span/>').text(fc_fill("{{ lang._('service: {state}') }}",
                 {state: service_text[service]})));
             if (state_doc.mode) {
-                $custody_sub.append(' ').append($('<span/>').text(
+                $custody_sub.append(' \u00b7 ').append($('<span/>').text(
                     fc_fill("{{ lang._('plugin mode: {mode}') }}",
-                        {mode: String(state_doc.mode)})));
+                        {mode: mode_text[state_doc.mode] || String(state_doc.mode)})));
             }
             const word = driven.length ? driven[0].mode : (fans.length ? fans[0].mode : null);
             if (word !== null && word !== undefined && word !== '') {
@@ -799,10 +802,10 @@
                 });
                 const spent = trend_above(window_data.above, opts.rungs || []);
                 const watched = trend_coverage(coverage);
-                if (spent || watched) {
+                if (spent.length || watched) {
                     const $foot = $('<div class="fc-row-foot"/>').appendTo($row);
-                    if (spent) {
-                        $('<span class="fc-row-above"/>').text(spent).appendTo($foot);
+                    if (spent.length) {
+                        parts_into($('<span class="fc-row-above"/>'), spent).appendTo($foot);
                     }
                     if (watched) {
                         $('<span class="fc-row-thin"/>').text(watched).appendTo($foot);
@@ -837,8 +840,8 @@
                 }
 
                 const spent = trend_above(window_data.above, opts.rungs || []);
-                if (spent) {
-                    $('<span class="fc-row-above"/>').text(spent).appendTo($foot);
+                if (spent.length) {
+                    parts_into($('<span class="fc-row-above"/>'), spent).appendTo($foot);
                 }
 
                 /* Coverage stays on the row. It is NOT the same across the series in one window
@@ -1421,6 +1424,28 @@
             return isNaN(number) ? String(value != null ? value : '') : number.toLocaleString();
         }
 
+        /* A fan's card by name. The table's label, "fan 0", comes in the page's language and holds the word
+           already - an Arabic page named its cards "Fan Fan 0" - and any other name gets the word. */
+        function fan_name(fan) {
+            const label = (fan.label && fan.label !== 'unknown') ? String(fan.label) : '';
+            const word = fc_fill("{{ lang._('fan {n}') }}", {n: ''}).trim().toLowerCase();
+            return label.toLowerCase().indexOf(word) === 0 ? label
+                : fc_fill("{{ lang._('Fan {name}') }}", {name: label || String(fan.channel || '')});
+        }
+
+        /* The parts of a line with a point between them, each in an element of its own direction: as one
+           text "FAN0, top speed 13,500 rpm" took its direction from the channel's name and had the figure
+           at the wrong end of the Arabic words, and "60 C, 1 h" was drawn as "C, 1 60". */
+        function parts_into($line, parts) {
+            parts.forEach(function (part, index) {
+                if (index) {
+                    $line.append(' \u00b7 ');
+                }
+                $line.append($('<bdi/>').text(part));
+            });
+            return $line;
+        }
+
         function fc_fill(template, values) {
             let out = template;
             $.each(values, function (key, value) {
@@ -1625,7 +1650,7 @@
                                 : fc_fill("{{ lang._('{m} m') }}", {m: minutes})
                 }));
             });
-            return out.join(', ');
+            return out;
         }
 
         /* ------------------------------------------------------------------ the graphs */
@@ -2012,7 +2037,11 @@
                 return show_silent || String(fan.state) !== 'silent';
             });
 
-            const floor_of = function (fan) { return String(fan.floor_source || ''); };
+            /* "not applicable: not driven" says nothing the row does not: a fan of the hardware's has no floor */
+            const floor_of = function (fan) {
+                const source = String(fan.floor_source || '');
+                return source.indexOf('not applicable') === 0 ? '' : source;
+            };
             const helper_of = function (fan) {
                 if (fan.helper_floor === null || fan.helper_floor === undefined) {
                     return '';
@@ -2734,7 +2763,14 @@
     .tab-pane th {
         unicode-bidi: plaintext;
         text-align: start;
+        /* at the side the page begins at, whatever letters the line begins with: on an Arabic page each
+           figure stood at the far end of its column, next to the heading of the one beside it */
+        text-align: -webkit-match-parent;
+        text-align: match-parent;
     }
+
+    /* lines made of parts, each of which has its own direction: the line itself runs with the page */
+    .fc-vital-sub, .fc-row-above { unicode-bidi: isolate; }
 
     /* The graphs. currentColor throughout and opacity only on the band, for the reason the
        dashboard widget records: this GUI has a light theme and a dark one, and a bar faded as

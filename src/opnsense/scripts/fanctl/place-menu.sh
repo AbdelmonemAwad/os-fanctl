@@ -33,7 +33,8 @@ xgs|own)
 	;;
 esac
 [ -f "${HERE}/menu/${WHERE}.xml" ] || { echo "no ${HERE}/menu/${WHERE}.xml" >&2; exit 1; }
-mkdir -p "$(dirname "${MENU}")"
+# 0755 whatever the umask: configd installs with 027, and the web GUI may run as another user than root
+install -d -m 0755 "$(dirname "${MENU}")"
 cp "${HERE}/menu/${WHERE}.xml" "${MENU}.new" && chmod 644 "${MENU}.new" && mv "${MENU}.new" "${MENU}"
 # The menu is cached by PHP in its own temporary directory on 26.7; /tmp is where it was before.
 rm -f /var/lib/php/tmp/opnsense_menu_cache.xml /tmp/opnsense_menu_cache.xml
