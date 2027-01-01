@@ -285,5 +285,8 @@
  "last day %s",
  "last hour %s",
  "%s of this window was watched",
- "Something %1$s relies on in OPNsense changed, found by its check at boot or after an update. Switched off until a later check passes: %2$s. The rest of %1$s works."
+ "Something %1$s relies on in OPNsense changed, found by its check at boot or after an update. Switched off until a later check passes: %2$s. The rest of %1$s works.",
+ "Watch only - never write to the chip",
+ "Follow the temperature curve",
+ "Hold one fixed duty"
 ]

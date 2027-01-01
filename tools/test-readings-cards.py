@@ -19,6 +19,9 @@ says the card is the hottest. The widget folds them the same way, and puts the r
 figures under the memory's line and the hottest PHY's, from the last day, or the last hour while
 the record has no day of that sensor yet.
 
+On an Arabic page (#91) a fan's card is named by its label as it comes, in the page's language; a line made of
+parts keeps each part in an element of its own direction, and every figure stands at the side its heading does.
+
 Both run in node (tools/pagejs.py): the page's fold rule cut out of the page as the GUI serves it,
 and the widget's readings and rows, with readings and a record written here. Without node there is
 nothing this can check, and it says so and fails.
@@ -26,7 +29,11 @@ nothing this can check, and it says so and fails.
     python3 tools/test-readings-cards.py"""
 
 import json
+import os
+import pathlib
+import re
 import sys
+import tempfile
 
 import pagejs
 
@@ -217,6 +224,31 @@ check('widget: a memory the record holds an hour of: the last hour\'s 51.9 / 52.
       'last hour 51.9 / 52.3 / 52.6 °C' in plain(row(out['hour_only'], memory)), plain(row(out['hour_only'], memory))[-200:])
 check('widget: a window the record kept and watched nothing of: no range',
       'last day' not in row(out['empty_window'], memory) and 'last hour' not in row(out['empty_window'], memory))
+
+# -- An Arabic page (#91) -----------------------------------------------------------------------------
+
+source = pathlib.Path(pagejs.PAGE).read_text(encoding='utf-8')
+fans = [{'label': 'fan 0', 'channel': 'FAN0'}, {'label': 'CPU', 'channel': 'FAN1'}, {'label': 'unknown', 'channel': 'CPUFANIN'}]
+names = pagejs.page(['fc_fill', 'fan_name'], ['fan_name(%s)' % json.dumps(fan) for fan in fans])
+check("a fan's card: its label whole, any other name with the word", names == ['fan 0', 'Fan CPU', 'Fan CPUFANIN'], names)
+WORD = '\u0627\u0644\u0645\u0631\u0648\u062d\u0629'
+handle, arabic = tempfile.mkstemp(suffix='.volt')
+with os.fdopen(handle, 'w', encoding='utf-8') as copy:
+    copy.write(source.replace("lang._('fan {n}')", "lang._('%s {n}')" % WORD)
+               .replace("lang._('Fan {name}')", "lang._('%s {name}')" % WORD))
+try:
+    names = pagejs.page(['fc_fill', 'fan_name'], ['fan_name(%s)' % json.dumps(fan) for fan in
+                                                  [{'label': WORD + ' 0', 'channel': 'FAN0'}, fans[1]]], arabic)
+finally:
+    os.unlink(arabic)
+check('in Arabic: the word once', names == [WORD + ' 0', WORD + ' CPU'], names)
+spent = pagejs.page(['fc_num', 'fc_fill', 'trend_above'], ['trend_above({60: 3600, 70: 4200, 80: 0}, [60, 70, 80])'])[0]
+check('the time above each temperature, a part for each', spent == ['1 h 0 m above 60 C', '1 h 10 m above 70 C'], spent)
+check("a line of parts: each in an element of its own direction, the line in the page's",
+      source.count('parts_into(') == 5 and "$line.append($('<bdi/>').text(part));" in source
+      and '.fc-vital-sub, .fc-row-above { unicode-bidi: isolate; }' in source)
+check('a figure stands at the side its heading does', re.search(
+    r'text-align: start;\s+/\*.*?\*/\s+text-align: -webkit-match-parent;\s+text-align: match-parent;', source, re.S) is not None)
 
 print()
 if failures:
