@@ -47,6 +47,10 @@ and what is wanted in it is a measurement rather than a datasheet.
 Plugin Changelog
 ================
 
+1.1.16
+
+* On an Arabic page Fan Control's figures stand under their headings
+
 1.1.15
 
 * The button "Hand them back now" says what happened. It said each time
