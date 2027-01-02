@@ -27,6 +27,10 @@
 A plugin that gives a repurposed appliance back the fan curve that went away with the vendor's
 firmware — and that is arranged, from the bottom up, so it can never be the reason a fan stops.
 
+**How to use its page**, tab by tab, with pictures and what each value means:
+[the user guide](https://npuforge.org/docs/manual/fan-control/), and
+[the same in Arabic](https://npuforge.org/ar/manual/fan-control/).
+
 I wrote it after putting a quiet fan in a decommissioned appliance and finding the machine
 hotter, not quieter. The board's own SmartFan IV curve was asking the chassis fan for **20% duty
 while the CPU cores sat at 80 °C** (measured here). That curve was tuned in a factory for the
